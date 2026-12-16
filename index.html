@@ -8,19 +8,27 @@
 <style>
   html, body { margin: 0; height: 100%; background: #0b1a2a; overflow: hidden; font-family: "Rubik", "Segoe UI", Arial, sans-serif; }
   canvas { display: block; width: 100vw; height: 100vh; }
-  #loading { position: fixed; inset: 0; display: grid; place-items: center; color: #fff4dc; font-size: 3vh; letter-spacing: .02em;
-    background: radial-gradient(ellipse at 50% 60%, #f6b26b 0%, #c2547a 45%, #2b1c4a 100%); transition: opacity 1.2s ease; z-index: 5; }
+  #loading { position: fixed; inset: 0; display: grid; place-items: center; color: #fff4dc; font-size: 4vh; font-weight: 700; letter-spacing: .02em; text-shadow: 0 .3vh 1.2vh rgba(60,10,40,.7);
+    background: radial-gradient(ellipse at 50% 60%, #f6b26b 0%, #c2547a 45%, #2b1c4a 100%); transition: opacity 1.2s ease; z-index: 40; }
   #loading.done { opacity: 0; pointer-events: none; }
   #loading .bar { width: 30vw; height: .6vh; background: rgba(255,255,255,.25); border-radius: 1vh; margin-top: 2vh; overflow: hidden; }
   #loading .bar i { display: block; height: 100%; width: 0; background: #fff4dc; transition: width .3s; }
-  #hint { position: fixed; bottom: 3vh; left: 50%; transform: translateX(-50%); color: #fff; font-size: 1.8vh; padding: .8vh 1.8vh;
-    background: rgba(20, 20, 40, .35); border-radius: 3vh; backdrop-filter: blur(6px); transition: opacity 1s; z-index: 3; white-space: nowrap; }
-  #stats { position: fixed; top: 1vh; left: 1vh; color: #fff; font: 1.4vh monospace; opacity: .6; z-index: 3; direction: ltr; }
+  #hint { position: fixed; bottom: 3vh; left: 50%; transform: translateX(-50%); color: #fff; font: 600 2.6vh "Rubik","Segoe UI",Arial,sans-serif; padding: 1.2vh 2.4vh;
+    background: rgba(30, 18, 40, .6); border-radius: 3vh; backdrop-filter: blur(8px); transition: opacity .8s; z-index: 3; white-space: nowrap; direction: rtl; opacity: 0; pointer-events: none;
+    display: flex; flex-wrap: wrap; justify-content: center; gap: .8vh 2.4vh; align-items: center; max-width: 88vw; }
+  #hint.on.hush { opacity: 0; }
+  #hint.on { opacity: 1; }
+  #hint span { display: inline-flex; align-items: center; gap: .8vh; }
+  #hint b { display: inline-grid; place-items: center; min-width: 3.8vh; height: 3.8vh; padding: 0 .6vh; border-radius: 1.9vh; color: #fff; font-size: 2.2vh; box-sizing: border-box; }
+  #hint .kb-line { font-size: 1.9vh; opacity: .85; flex-basis: 100%; justify-content: center; }
+  body.building #hint, body.quizzing #hint { display: none; }
+  #stats { position: fixed; top: 1vh; left: 1vh; color: #fff; font: 1.4vh monospace; opacity: .6; z-index: 3; direction: ltr; display: none; }
+  body.debug #stats { display: block; }
 </style>
 </head>
 <body>
 <div id="loading"><div style="text-align:center">המפרץ הקסום<div class="bar"><i id="bar"></i></div></div></div>
-<div id="hint">מקל: ללכת ולרוץ · A קפיצה · X לדבר / לנפנף · Y תרועה · LB/RB להחליף ילד · מקל ימני: מצלמה<br>מקלדת: שחקן 1 WASD רווח E R Tab · שחקן 2 חצים Enter / . Backspace</div>
+<div id="hint"><span><b style="background:#3fb950">A</b> קפיצה</span><span><b style="background:#3d8bff">X</b> לדבר</span><span><b style="background:#f2c14e">Y</b> טריק</span><span><b style="background:#e5534b">B</b> להתכופף</span><span><b style="background:#6b6b7b">LB RB</b> להחליף ילד</span><span><b style="background:#6b6b7b">☰</b> מפה</span></div>
 <div id="stats"></div>
 <script type="importmap">
 { "imports": { "three": "./vendor/three.module.js", "three/addons/": "./vendor/addons/" } }

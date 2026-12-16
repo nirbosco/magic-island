@@ -1621,7 +1621,7 @@ function updatePlayers(dt) {
     const touched = mag > 0.2 || s.aPressed || s.bPressed || s.xPressed || s.yPressed || s.lbPressed || s.rbPressed || s.startPressed;
     if (mode === 'cinematic' && touched) mode = 'play';
     if (mode !== 'play') continue;
-    if (touched && !joined[k.player]) { joined[k.player] = true; kids.forEach(refreshRing); game && game.swapped(); }
+    if (touched && !joined[k.player]) { showHint(12); joined[k.player] = true; kids.forEach(refreshRing); game && game.swapped(); }
     if (!joined[k.player]) { companion(k, dt); continue; }
     if (touched) lastActive = k.player;
     // build mode takes over the buttons (A place, B remove, LB/RB block type, X leave)
@@ -1809,7 +1809,18 @@ function followCamera(dt) {
     let d = want - camYaw; d = Math.atan2(Math.sin(d), Math.cos(d));
     if (lead.speed > 0.3 || M.id === 'front') camYaw += d * Math.min(1, dt * (M.id === 'front' ? 3 : 1.6));
   }
-  const dist = Math.min(M.id === 'high' ? 30 : 14, (M.dist + (M.id === 'shared' ? spread * 0.6 : 0)) * camZoom);
+  let dist = Math.min(M.id === 'high' ? 30 : 14, (M.dist + (M.id === 'shared' ? spread * 0.6 : 0)) * camZoom);
+  // don't let a palm trunk, lantern pole or statue stand between the camera and the kids: come in front of it
+  if (M.id !== 'high') {
+    const ux = Math.sin(camYaw), uz = Math.cos(camYaw);
+    for (const o of [...solids, ...beachLanterns.map((l) => ({ x: l.x, z: l.z, r: 0.5 }))]) {
+      if (o.top !== undefined || o.r > 2.2) continue;
+      const t = (o.x - c.x) * ux + (o.z - c.z) * uz;
+      if (t < 0.8 || t > dist) continue;
+      const perp = Math.abs((o.x - c.x) * uz - (o.z - c.z) * ux);
+      if (perp < o.r + 0.45) dist = Math.max(2.6, Math.min(dist, t - o.r - 0.7));
+    }
+  }
   const h = M.h * camZoom + camTilt * dist * 0.6 + (M.id === 'shared' ? dist * 0.3 - M.h * 0.0 : 0);
   const tx = c.x + Math.sin(camYaw) * dist, tz = c.z + Math.cos(camYaw) * dist;
   const ty = Math.max(c.y + h, heightAt(tx, tz) + 0.9, 0.6);
@@ -1882,7 +1893,24 @@ function resize() {
 }
 addEventListener('resize', resize);
 
-manager.onLoad = () => { setTimeout(() => document.getElementById('loading').classList.add('done'), 300); setTimeout(() => { document.getElementById('hint').style.opacity = 0; }, 9000); };
+manager.onLoad = () => { setTimeout(() => document.getElementById('loading').classList.add('done'), 300); };
+if (/[?&]debug/.test(location.search)) document.body.classList.add('debug');
+// the controls legend: shows when someone joins, and again whenever nobody has touched anything for a while
+const hintEl = document.getElementById('hint');
+let hintT = 0, idleT = 0, hintKb = false;
+function showHint(sec = 10) { hintT = sec; hintEl.classList.add('on'); }
+function updateHint(dt) {
+  const any = input.players.some((s) => s && s.connected && (Math.hypot(s.move.x, s.move.y) > 0.2 || s.a || s.b || s.x || s.y));
+  idleT = any ? 0 : idleT + dt;
+  if (mode === 'play' && idleT > 25) { idleT = -40; showHint(8); }
+  // on a Mac with no controllers, add the keyboard keys
+  const kb = input.padCount === 0;
+  if (kb !== hintKb) { hintKb = kb; const l = hintEl.querySelector('.kb-line'); if (kb && !l) hintEl.insertAdjacentHTML('beforeend', '<span class="kb-line">מקלדת: WASD · רווח · E · R · Q · Tab · M</span>'); if (!kb && l) l.remove(); }
+  // a character is talking: the subtitles own the bottom of the screen, and the legend waits
+  const talking = !!document.querySelector('.say.on');
+  hintEl.classList.toggle('hush', talking);
+  if (hintT > 0 && !talking) { hintT -= dt; if (hintT <= 0) hintEl.classList.remove('on'); }
+}
 
 function tick() {
   const dt = Math.min(clock.getDelta(), 0.05);
@@ -1891,6 +1919,7 @@ function tick() {
   waterMat.uniforms.uTime.value = t;
 
   updatePlayers(dt);
+  updateHint(dt);
   game.update(dt, t);
   clockT = t;
   for (const c of curtains) { const u = c.m.material.uniforms.uFade; u.value += ((c.open ? 0 : 1) - u.value) * Math.min(1, dt * 1.5); c.m.visible = u.value > 0.01; }

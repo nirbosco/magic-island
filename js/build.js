@@ -94,18 +94,18 @@ export function initBuilding({ scene, tex, zone, groundAt, input, getShells, spe
     const S = states[i];
     S.bar.style.cssText = `display:flex;${side}:2.4vw;--c:${color}`;
     S.bar.innerHTML = `<div class="bb-title">🧱 מצב בנייה <span>🐚 ${getShells(i)}</span></div><div class="bb-row">${TYPES.map((T, ti) => `<div class="bb-slot ${ti === S.type ? 'sel' : ''}"><i>${T.icon}</i><small>${T.name}</small></div>`).join('')}</div>
-      <div class="bb-help"><b class="ka">A</b> לבנות · <b class="kb">B</b> לפרק · <b class="kl">LB/RB</b> סוג · <b class="kl">LT/RT</b> גובה · <b class="kx">X</b> יציאה</div>`;
+      <div class="bb-help"><span><b class="ka">A</b> לבנות</span><span><b class="kx">X</b> לפרק</span><span><b class="kl">LB RB</b> סוג</span><span><b class="kl">LT RT</b> גובה</span><span><b class="kb">B</b> יציאה</span></div>`;
   }
   return {
     inZone(p) { return Math.hypot(p.x - zone.x, p.z - zone.z) < zone.r; },
     active(i) { return !!(states[i] && states[i].on); },
-    enter(i, side, color) { const S = states[i]; S.on = true; S.lift = 0; renderBar(i, side, color); sfx && sfx.open(); },
-    exit(i) { const S = states[i]; if (!S) return; S.on = false; S.ghost.visible = false; S.bar.style.display = 'none'; },
+    enter(i, side, color) { const S = states[i]; S.on = true; document.body.classList.add('building'); S.lift = 0; renderBar(i, side, color); sfx && sfx.open(); },
+    exit(i) { const S = states[i]; if (!S) return; S.on = false; S.ghost.visible = false; S.bar.style.display = 'none'; if (!states.some((q) => q.on)) document.body.classList.remove('building'); },
     surfaceAt, solidAt, columnTop,
     // called each frame for a player in build mode; returns true when it consumed the buttons
     update(i, k, s, side, color, t) {
       const S = states[i]; if (!S.on) return false;
-      if (s.xPressed || s.startPressed) { this.exit(i); return true; }
+      if (s.bPressed || s.startPressed) { this.exit(i); return true; }
       if (s.lbPressed) { S.type = (S.type + TYPES.length - 1) % TYPES.length; renderBar(i, side, color); }
       if (s.rbPressed) { S.type = (S.type + 1) % TYPES.length; renderBar(i, side, color); }
       if (s.rtPressed || s.upPressed && s.source === 'pad') S.lift = Math.min(4, S.lift + 1);
@@ -132,7 +132,7 @@ export function initBuilding({ scene, tex, zone, groundAt, input, getShells, spe
         else if (getShells(i) <= 0) { toast('🐚 אין עוד צדפים. אספו צדפים או פתרו אתגר כדי לבנות עוד'); sfx && sfx.boop(); }
         else { spendShells(i, 1); blocks.set(key(a, b, c), S.type); rebuild(); save(); sfx && sfx.shell(); input.rumble(i, 0.15, 50); renderBar(i, side, color); k.buildHit = 0.5; }
       }
-      if (s.bPressed) {
+      if (s.xPressed) {
         const n = columnTop(ix, iz);
         if (inside && n > 0) { const kk = key(ix, n - 1, iz); blocks.delete(kk); rebuild(); save(); spendShells(i, -1); sfx && sfx.boop(); renderBar(i, side, color); k.buildHit = 0.5; }
       }

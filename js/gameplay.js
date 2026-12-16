@@ -76,7 +76,7 @@ function css() {
   .hud-card { position: fixed; top: 2.4vh; display: flex; align-items: center; gap: 1.2vh; padding: .9vh 1.8vh .9vh .9vh; border-radius: 5vh;
     background: rgba(255,255,255,.82); box-shadow: 0 .6vh 2.4vh rgba(60,20,40,.25); font: 700 2.6vh "Rubik","Segoe UI",Arial,sans-serif; color: #3a2a3a; z-index: 6;
     transition: transform .25s; direction: rtl; }
-  .say { position: fixed; left: 50%; bottom: 5vh; transform: translate(-50%, 2vh); display: flex; align-items: center; gap: 1.6vh; max-width: 64vw;
+  .say { position: fixed; left: 50%; bottom: 12vh; transform: translate(-50%, 2vh); display: flex; align-items: center; gap: 1.6vh; max-width: 64vw;
     padding: 1.4vh 2.6vh 1.4vh 1.6vh; border-radius: 3vh; background: rgba(255,250,240,.94); box-shadow: 0 1vh 4vh rgba(40,20,10,.35);
     font: 600 2.5vh/1.45 "Rubik",Arial,sans-serif; color: #3a2a2a; direction: rtl; z-index: 12; opacity: 0; transition: opacity .3s, transform .3s; pointer-events: none; }
   .say.on { opacity: 1; transform: translate(-50%, 0); }
@@ -89,27 +89,31 @@ function css() {
   .lhbanner .w span.got { background: var(--c); color: #fff; }
   .lhbanner .w span.next { outline: .4vh dashed var(--c); color: #3a2a3a; }
   .lhbanner .e { font-size: 6vh; line-height: 1; }
-  .lhbanner small { display: block; font: 600 1.8vh Rubik,Arial; color: #7a6a6a; margin-top: .4vh; }
+  .lhbanner small { display: block; font: 600 2.6vh Rubik,Arial; color: #7a6a6a; margin-top: .4vh; }
   .lhbanner.pop { transform: scale(1.08); }
-  .buildbar { position: fixed; bottom: 3vh; flex-direction: column; gap: .8vh; padding: 1.2vh 1.6vh; border-radius: 2.4vh; background: rgba(255,255,255,.92);
+  .buildbar { position: fixed; top: 21vh; max-width: 21vw; flex-direction: column; gap: .8vh; padding: 1.2vh 1.6vh; border-radius: 2.4vh; background: rgba(255,255,255,.92);
     border: .5vh solid var(--c); font: 700 2vh Rubik,Arial; color: #3a2a3a; z-index: 9; direction: rtl; }
   .buildbar .bb-title { display: flex; justify-content: space-between; gap: 2vh; }
-  .buildbar .bb-row { display: flex; gap: .6vh; }
-  .buildbar .bb-slot { width: 6vh; text-align: center; padding: .4vh; border-radius: 1.2vh; background: #f1eadc; }
-  .buildbar .bb-slot i { font-style: normal; font-size: 3.2vh; display: block; }
-  .buildbar .bb-slot small { font-size: 1.2vh; }
+  .buildbar .bb-row { display: grid; grid-template-columns: repeat(2, 1fr); gap: .8vh; }
+  .buildbar .bb-slot { width: auto; text-align: center; padding: .4vh; border-radius: 1.2vh; background: #f1eadc; }
+  .buildbar .bb-slot i { font-style: normal; font-size: 4.4vh; display: block; }
+  .buildbar .bb-slot small { font-size: 2vh; }
   .buildbar .bb-slot.sel { background: var(--c); color: #fff; transform: translateY(-.6vh); }
-  .buildbar .bb-help { font: 600 1.6vh Rubik,Arial; color: #6a5a5a; }
+  .buildbar .bb-help { font: 600 2.4vh Rubik,Arial; color: #4a3a3a; display: grid; gap: .6vh; }
+  .buildbar .bb-help b { font-size: 2.2vh; padding: .2vh .8vh !important; margin-left: .6vh; }
+  body.building .mmap { display: none !important; }
+  body.building .say { max-width: 50vw; }
   .buildbar .bb-help b { display: inline-block; min-width: 2.4vh; padding: 0 .4vh; border-radius: 1.2vh; color: #fff; text-align: center; }
   .buildbar .ka { background: #3fb950; } .buildbar .kb { background: #e5534b; } .buildbar .kx { background: #3d8bff; } .buildbar .kl { background: #6b6b7b; }
   .hud-card img { width: 6vh; height: 6vh; border-radius: 50%; object-fit: cover; border: .45vh solid var(--c); }
   .hud-card .shells { display: flex; align-items: center; gap: .6vh; font-size: 3vh; }
   .hud-card.bump { transform: scale(1.12); }
   .hud-goal { position: fixed; top: 2.6vh; left: 50%; transform: translateX(-50%); padding: .8vh 2.2vh; border-radius: 4vh; background: rgba(40,20,50,.45);
-    color: #fff; font: 600 2.2vh "Rubik",Arial,sans-serif; z-index: 6; backdrop-filter: blur(6px); direction: rtl; white-space: nowrap; }
+    color: #fff; font: 600 3vh "Rubik",Arial,sans-serif; z-index: 6; backdrop-filter: blur(6px); direction: rtl; white-space: nowrap; }
   .prompt { position: fixed; transform: translate(-50%, -100%); padding: .6vh 1.4vh; border-radius: 3vh; background: rgba(255,255,255,.9);
-    font: 700 2vh "Rubik",Arial,sans-serif; color: #3a2a3a; z-index: 5; pointer-events: none; white-space: nowrap; direction: rtl; box-shadow: 0 .4vh 1.4vh rgba(0,0,0,.2); }
-  .prompt b { display: inline-grid; place-items: center; width: 2.6vh; height: 2.6vh; border-radius: 50%; background: #3d8bff; color: #fff; font-size: 1.6vh; margin-left: .6vh; }
+    font: 700 3vh "Rubik",Arial,sans-serif; color: #3a2a3a; z-index: 5; pointer-events: none; white-space: nowrap; direction: rtl; box-shadow: 0 .4vh 1.4vh rgba(0,0,0,.2); }
+  .prompt b { display: inline-grid; place-items: center; width: 4.4vh; height: 4.4vh; border-radius: 50%; background: #3d8bff; color: #fff; font-size: 2.8vh; margin-left: 1vh; animation: pbtn 1.2s ease-in-out infinite; }
+  @keyframes pbtn { 50% { transform: scale(1.12); } }
   .quiz { position: fixed; top: 12vh; width: 38vw; max-width: 64vh; padding: 2.6vh; border-radius: 3vh; z-index: 7; direction: rtl;
     background: rgba(255,250,244,.95); box-shadow: 0 1.5vh 5vh rgba(60,20,40,.35); border: .5vh solid var(--c); font-family: "Rubik","Segoe UI",Arial,sans-serif;
     transition: transform .3s cubic-bezier(.2,1.4,.4,1), opacity .25s; transform: scale(.85); opacity: 0; }
@@ -119,9 +123,9 @@ function css() {
   .quiz .who { display: flex; align-items: center; gap: 1vh; font: 700 2.2vh inherit; color: var(--c); margin-bottom: 1.2vh; }
   .quiz .who img { width: 4.4vh; height: 4.4vh; border-radius: 50%; object-fit: cover; }
   .quiz .who .dots { margin-right: auto; display: flex; gap: .6vh; }
-  .quiz .who .dots i { width: 1.4vh; height: 1.4vh; border-radius: 50%; background: #e7dccf; }
+  .quiz .who .dots i { width: 2.2vh; height: 2.2vh; border-radius: 50%; background: #e7dccf; }
   .quiz .who .dots i.ok { background: #3fb950; } .quiz .who .dots i.no { background: #e5534b; }
-  .quiz .q { font: 700 3.6vh inherit; color: #2b2030; text-align: center; margin: .6vh 0 1vh; }
+  .quiz .q { font: 700 4.6vh inherit; color: #2b2030; text-align: center; margin: .6vh 0 1vh; }
   .quiz .vis { font-size: 6vh; text-align: center; min-height: 1vh; line-height: 1.3; word-break: break-word; }
   .quiz .vis.small { font-size: 3.4vh; font-weight: 700; color: #2b2030; }
   .quiz .opts { direction: ltr; display: grid; grid-template-columns: 1fr 1fr 1fr; grid-template-rows: auto auto auto; gap: .9vh; margin-top: 1.4vh;
@@ -289,6 +293,7 @@ export function initGameplay({ scene, camera, kids, input, heightAt, shoreZ, lan
 
   // ---------- quiz panel ----------
   function openQuiz(p, st) {
+    document.body.classList.add('quizzing');
     const el = document.createElement('div');
     el.className = 'quiz'; el.style.setProperty('--c', p.info.color); el.style[p.info.side] = '2.4vw';
     document.body.appendChild(el);
@@ -348,6 +353,7 @@ export function initGameplay({ scene, camera, kids, input, heightAt, shoreZ, lan
     };
   }
   function finishQuiz(p) {
+    setTimeout(() => { if (!document.querySelector('.quiz.show, .quiz.open')) document.body.classList.remove('quizzing'); }, 1500);
     const z = p.quiz;
     const good = z.results.filter(Boolean).length;
     z.el.classList.remove('show');
@@ -586,7 +592,7 @@ export function initGameplay({ scene, camera, kids, input, heightAt, shoreZ, lan
       const inner = w.mode === 'color' ? `<i style="width:3vh;height:3vh;border-radius:50%;background:${i < R.idx ? '#fff' : L}"></i>` : (i < R.idx ? L : '');
       return `<span class="${cls}">${inner}</span>`;
     }).join('');
-    const hint = w.mode === 'color' ? `מצאי 3 אבנים בצבע ${w.word}` : w.rtl ? 'אספו את האותיות של המילה' : 'Collect the letters in order';
+    const hint = w.mode === 'color' ? `מצאי 3 אבנים בצבע ${w.word}` : w.rtl ? 'אספו את האותיות של המילה' : 'אספו את האותיות לפי הסדר · Collect the letters';
     R.el.innerHTML = `<span class="e">${w.emoji}</span><div class="w" dir="${w.rtl ? 'rtl' : 'ltr'}">${slots}</div><small>${hint} · ${R.words}/${R.need}</small>`;
   }
   function lhNewWord(R) {
