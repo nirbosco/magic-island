@@ -326,7 +326,8 @@ export function initGameplay({ scene, camera, kids, input, heightAt, shoreZ, lan
   function nextQuestion(p) {
     const z = p.quiz;
     const topic = z.st.topics[z.n % z.st.topics.length];
-    z.topic = topic; z.q = z.ks.learner.next(topic); z.lock = 0.35;
+    // a place can bring its own questions (the market's prices); they still count toward the kid's math level
+    z.topic = z.st.gen ? 'math' : topic; z.q = z.st.gen ? z.st.gen(z.ks.learner) : z.ks.learner.next(topic); z.lock = 0.35;
     render(p);
     // read the question aloud for the little one (and for anything marked speakable)
     if (z.q.speak && 'speechSynthesis' in window && !silent()) {

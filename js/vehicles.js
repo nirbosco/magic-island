@@ -17,7 +17,7 @@ const CSS = `
 `;
 
 export function initVehicles(o) {
-  const { scene, gltf, kids, heightAt, shoreZ, walkable, pushOut, play, game, input, isJoined, refreshRing, ringColor } = o;
+  const { scene, gltf, kids, heightAt, shoreZ, walkable, pushOut, play, game, input, isJoined, refreshRing, ringColor, riverAt } = o;
   const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
   const vehicles = [];
   const WATER = -0.32;
@@ -119,7 +119,7 @@ export function initVehicles(o) {
   }
 
   function canGo(v, x0, z0, x1, z1) {
-    if (v.type === 'boat') return heightAt(x1, z1) < -0.45 && Math.abs(x1) < 70 && z1 > -80;
+    if (v.type === 'boat') return heightAt(x1, z1) < -0.45 && ((Math.abs(x1) < 70 && z1 > -80) || (riverAt && riverAt(x1, z1).d < 8));
     return heightAt(x1, z1) > -0.15 && walkable(x0, z0, x1, z1);
   }
 

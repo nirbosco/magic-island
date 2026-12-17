@@ -23,6 +23,9 @@ import { initMenu } from './menu.js';
 import { initGameplay } from './gameplay.js';
 import { initVillage } from './village.js';
 import { initSea } from './sea.js';
+import { regionLoader } from './regions.js';
+import { buildMangrove } from './mangrove.js';
+import { buildMarket } from './market.js';
 
 const solids = []; // {x,z,r} things the kids bump into
 let building = null, minimap = null, vehicles = null, wardrobe = null, menu = null, village = null, sea = null;
@@ -143,8 +146,12 @@ export function heightAt(x, z) {
   // side headlands rising into the karst cliffs
   const side = sstep(70, 120, Math.abs(x));
   h = h * (1 - side) + Math.max(h, 6 + fbm(x * 0.02, z * 0.02) * 10) * side;
+  // beyond the headlands: the mangrove basin (west) and the market lands (east)
+  const wW = sstep(-112, -150, x), wE = sstep(112, 150, x);
+  if (wW > 0) h = h * (1 - wW) + westH(x, z) * wW;
+  if (wE > 0) h = h * (1 - wE) + eastH(x, z) * wE;
   // level plateaus: the temple clearing and, higher up, the kids' castle
-  for (const P of [TEMPLE, CASTLE, VILLAGE]) {
+  for (const P of [TEMPLE, CASTLE, VILLAGE, MARKET]) {
     const td = Math.hypot(x - P.x, z - P.z);
     const tw = 1 - sstep(P.r * 0.75, P.r * 1.35, td);
     h = h * (1 - tw) + P.h * tw;
@@ -167,6 +174,21 @@ export function heightAt(x, z) {
       h = h * (1 - pw) + hr * pw;
     }
   }
+  // the road east over the pass to the night market
+  {
+    const { t, d } = road2At(x, z);
+    if (d < 13) { const hr = VILLAGE.h + (MARKET.h - VILLAGE.h) * t, pw = 1 - sstep(4, 13, d); h = h * (1 - pw) + hr * pw; }
+  }
+  // the river: a channel from the bay through the west headland into the mangroves, with low banks to walk along
+  {
+    const { d } = riverAt(x, z);
+    if (d < 22) {
+      const bed = d < 7 ? -2.4 + (d / 7) * (d / 7) * 1.7 : -0.7 + sstep(7, 12, d) * 1.3;
+      const w = 1 - sstep(12, 22, d); h = h * (1 - w) + Math.min(h, bed) * w;
+    }
+  }
+  // the far edges of the world rise into hills
+  h += sstep(-378, -415, x) * 34 + sstep(262, 296, x) * 34;
   return h;
 }
 function roadAt(x, z) {
@@ -185,6 +207,37 @@ const VILLAGE = { x: 44, z: 47, r: 23, h: 5.2 };
 const VSPOT = (ang, r) => ({ x: VILLAGE.x + Math.sin(ang) * r, z: VILLAGE.z + Math.cos(ang) * r });
 const VILLAGE_SPOTS = { tree: VSPOT(-0.15, 21), tower: VSPOT(2.05, 20.5) };
 const ROAD = { ax: 4, az: 25, bx: 26, bz: 41, w: 3 };
+// ---- the wider world: west through the headland a river winds into the mangroves; east a road crosses the pass to the night market ----
+const WORLD = { x0: -420, x1: 300, z0: -90, z1: 170 };
+const MARKET = { x: 198, z: 74, r: 30, h: 5.4 };
+function poly(pts) { const lens = []; let L = 0; for (let i = 0; i < pts.length - 1; i++) { const l = Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]); lens.push(l); L += l; } return { pts, lens, L }; }
+function polyAt(P, x, z) {
+  let best = 1e9, bt = 0, acc = 0;
+  for (let i = 0; i < P.pts.length - 1; i++) {
+    const [ax, az] = P.pts[i], [bx, bz] = P.pts[i + 1], dx = bx - ax, dz = bz - az;
+    let t = ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz); t = Math.max(0, Math.min(1, t));
+    const d = Math.hypot(x - (ax + dx * t), z - (az + dz * t));
+    if (d < best) { best = d; bt = (acc + t * P.lens[i]) / P.L; }
+    acc += P.lens[i];
+  }
+  return { d: best, t: bt };
+}
+const RIVER = poly([[-54, -32], [-88, -26], [-124, -14], [-160, -2], [-200, 8], [-245, 12], [-290, 24], [-335, 40], [-372, 56]]);
+const ROAD2 = poly([[62, 51], [96, 57], [132, 63], [170, 70]]);
+const FAR = { d: 1e9, t: 0 };
+export function riverAt(x, z) { return x > -40 || z > 100 || z < -60 ? FAR : polyAt(RIVER, x, z); }
+function road2At(x, z) { return x < 48 || x > 185 || z < 28 || z > 95 ? FAR : polyAt(ROAD2, x, z); }
+// where kids may walk: the bay and its hill, the mangrove lands in the west, the market lands in the east
+function inWorld(x, z) { return (Math.abs(x) <= 72 && z > -40 && z < 168) || (x < -60 && x > -392 && z > -48 && z < 150) || (x > 60 && x < 272 && z > -12 && z < 150); }
+function westH(x, z) {
+  const dR = riverAt(x, z).d;
+  let h = 0.5 + (fbm(x * 0.06, z * 0.06) - 0.5) * 1.1 + sstep(28, 120, dR) * (4 + fbm(x * 0.025, z * 0.025) * 11);
+  const sea = sstep(-38, -75, z); return h * (1 - sea) - 7 * sea;
+}
+function eastH(x, z) {
+  const h = 4.4 + (fbm(x * 0.03 + 7, z * 0.03) - 0.5) * 5 + sstep(112, 168, z) * (6 + fbm(x * 0.04, z * 0.04) * 6);
+  const coast = sstep(-14, 24, z); return -6 * (1 - coast) + h * coast;
+}
 const PATHS = [
   { z0: 9, z1: TEMPLE.z - TEMPLE.r * 0.7, h0: 1.4, h1: TEMPLE.h },
   { z0: TEMPLE.z + TEMPLE.r * 0.7, z1: CASTLE.z - CASTLE.r * 0.7, h0: TEMPLE.h, h1: CASTLE.h },
@@ -253,11 +306,10 @@ fill.position.set(20, 40, 80);
 scene.add(fill);
 
 // ---------------- terrain (sand + caustics + grass blend) ----------------
-const W = 360, D = 260;
-const tg = new THREE.PlaneGeometry(W, D, QUALITY.terrainSeg, Math.round(QUALITY.terrainSeg * D / W));
-tg.rotateX(-Math.PI / 2);
-tg.translate(0, 0, 40);
-{
+const W = WORLD.x1 - WORLD.x0, D = WORLD.z1 - WORLD.z0;
+const SEG_PER_M = QUALITY.terrainSeg / 360;
+const mudC = new THREE.Color('#6f5d43'), mudGreen = new THREE.Color('#6d7a45');
+function terrainColors(tg) {
   const p = tg.attributes.position;
   const col = new Float32Array(p.count * 3);
   const sand = new THREE.Color('#e9dcc4'), wetSand = new THREE.Color('#b9a27c'), grass = new THREE.Color('#5c9f45'), jungle = new THREE.Color('#2f6b3a'), rockC = new THREE.Color('#bdb3a3');
@@ -288,10 +340,32 @@ tg.translate(0, 0, 40);
       const rd = roadAt(x, z).d;
       c.lerp(new THREE.Color('#b08b5c'), 0.85 * (1 - sstep(ROAD.w * 0.55, ROAD.w * 1.2, rd)));
     }
+    // the outer lands: mud and mangrove green in the west, beach and meadows in the east
+    const wo = Math.max(sstep(-112, -150, x), sstep(112, 150, x));
+    if (wo > 0) {
+      const west = x < 0, co = new THREE.Color();
+      if (h < 0.25) co.copy(west ? mudC : wetSand);
+      else if (h < 1.4) co.copy(west ? mudGreen : sand).lerp(grass, west ? 0.2 : sstep(0.9, 1.4, h));
+      else co.copy(grass).lerp(jungle, sstep(3, 12, h) * (0.8 + fbm(x * 0.15, z * 0.15) * 0.4));
+      c.lerp(co, wo);
+    }
+    const dRv = riverAt(x, z).d;
+    if (dRv < 16 && h > -0.6) c.lerp(mudC, 0.6 * (1 - sstep(8, 16, dRv)));
+    const md = Math.hypot(x - MARKET.x, z - MARKET.z);
+    if (md < MARKET.r) c.lerp(new THREE.Color('#7fb35a'), 0.7 * (1 - sstep(MARKET.r * 0.7, MARKET.r, md)));
+    if (md < 22) c.lerp(new THREE.Color('#c9a77a'), 0.8 * (1 - sstep(17, 22, md)));
+    c.lerp(new THREE.Color('#b08b5c'), 0.85 * (1 - sstep(2.2, 4.8, road2At(x, z).d)));
     col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
   }
   tg.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  tg.computeVertexNormals();
+  // normals straight from the height function, so neighbouring tiles light without seams
+  const nrm = new Float32Array(p.count * 3), e = 0.7, v = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), z = p.getZ(i);
+    v.set(heightAt(x - e, z) - heightAt(x + e, z), 2 * e, heightAt(x, z - e) - heightAt(x, z + e)).normalize();
+    nrm[i * 3] = v.x; nrm[i * 3 + 1] = v.y; nrm[i * 3 + 2] = v.z;
+  }
+  tg.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
 }
 const terrainMat = new THREE.MeshStandardMaterial({ map: T.sand, vertexColors: true, roughness: 0.95, metalness: 0 });
 const causticUniforms = { uTime: { value: 0 } };
@@ -314,19 +388,25 @@ terrainMat.onBeforeCompile = (s) => {
       diffuseColor.rgb += under * caus * vec3(0.55, 0.75, 0.7) * smoothstep(-8.0, -0.5, vWPos.y);
     `);
 };
-const terrain = new THREE.Mesh(tg, terrainMat);
-terrain.receiveShadow = true;
-scene.add(terrain);
+// the ground is cut into tiles, so whatever is off screen is skipped
+const terrainTiles = [];
+for (let x0 = WORLD.x0; x0 < WORLD.x1; x0 += 120) for (let z0 = WORLD.z0; z0 < WORLD.z1; z0 += 130) {
+  const w = Math.min(120, WORLD.x1 - x0), d = Math.min(130, WORLD.z1 - z0);
+  const g = new THREE.PlaneGeometry(w, d, Math.max(8, Math.round(w * SEG_PER_M)), Math.max(8, Math.round(d * SEG_PER_M)));
+  g.rotateX(-Math.PI / 2); g.translate(x0 + w / 2, 0, z0 + d / 2);
+  terrainColors(g);
+  const m = new THREE.Mesh(g, terrainMat); m.receiveShadow = true; scene.add(m); terrainTiles.push(m);
+}
 
 // ---------------- water ----------------
 // height lookup texture so the water knows how deep it is (shore foam, shallow turquoise)
-const HT = 256;
-const hdata = new Float32Array(HT * HT);
-for (let j = 0; j < HT; j++) for (let i = 0; i < HT; i++) {
-  const x = -W / 2 + (i / (HT - 1)) * W, z = 40 - D / 2 + (j / (HT - 1)) * D;
-  hdata[j * HT + i] = heightAt(x, z);
+const HTX = 640, HTZ = 232;
+const hdata = new Float32Array(HTX * HTZ);
+for (let j = 0; j < HTZ; j++) for (let i = 0; i < HTX; i++) {
+  const x = WORLD.x0 + (i / (HTX - 1)) * W, z = WORLD.z0 + (j / (HTZ - 1)) * D;
+  hdata[j * HTX + i] = heightAt(x, z);
 }
-const heightTex = new THREE.DataTexture(hdata, HT, HT, THREE.RedFormat, THREE.FloatType);
+const heightTex = new THREE.DataTexture(hdata, HTX, HTZ, THREE.RedFormat, THREE.FloatType);
 heightTex.minFilter = heightTex.magFilter = THREE.LinearFilter;
 heightTex.needsUpdate = true;
 
@@ -334,7 +414,7 @@ const waterMat = new THREE.ShaderMaterial({
   transparent: true, fog: true, side: THREE.DoubleSide,
   uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, {
     uTime: { value: 0 }, uSun: { value: SUN_DIR }, uSunCol: { value: SUN_COLOR }, uPano: { value: null }, uHeight: { value: null },
-    uBox: { value: new THREE.Vector4(-W / 2, 40 - D / 2, W, D) }, uPanoRot: { value: PANO_ROT },
+    uBox: { value: new THREE.Vector4(WORLD.x0, WORLD.z0, W, D) }, uPanoRot: { value: PANO_ROT },
   }]),
   vertexShader: `varying vec3 vW; uniform float uTime;
     #include <fog_pars_vertex>
@@ -855,7 +935,12 @@ karst(-95, -70, 22, 70, 1.3);
 karst(-60, -150, 16, 60, 2.1);
 karst(105, -60, 26, 82, 3.7);
 karst(70, -175, 14, 48, 5.2);
-karst(-140, -10, 28, 70, 6.1);
+karst(-150, -66, 28, 70, 6.1);
+karst(-240, -80, 22, 62, 10.3);
+karst(-345, -62, 26, 70, 11.7);
+karst(238, -42, 24, 66, 12.9);
+karst(-305, 118, 22, 58, 13.4);
+karst(248, 128, 20, 54, 14.2);
 karst(150, 10, 30, 75, 7.4);
 karst(15, -260, 20, 55, 8.8);
 karst(-30, -330, 26, 70, 9.1);
@@ -905,6 +990,15 @@ for (let i = 0; i < QUALITY.bushes * 0.8; i++) {
     if (Math.abs(x) < 45 && z < shoreZ(x) + 22) continue; // keep the camera's beach open
     if (keepClear(x, z, 2.5)) continue;
     spots.push({ x, z, y: h - 0.5, s: 0.8 + Math.random() * 0.7, r: Math.random() * 6.28, lean: (Math.random() - 0.5) * 0.25 });
+  }
+  // palms over the outer lands too: the east coast and meadows, the dry hills around the mangroves
+  const outerPalms = 70 + Math.round(QUALITY.bushes * 0.5);
+  for (let i = 0; i < 2000 && spots.length < outerPalms; i++) {
+    const x = WORLD.x0 + 20 + Math.random() * (W - 40), z = -30 + Math.random() * 175;
+    if (Math.abs(x) < 132) continue;
+    const h = heightAt(x, z); if (h < 1.0 || h > 24) continue;
+    if (Math.hypot(x - MARKET.x, z - MARKET.z) < 25 || road2At(x, z).d < 6 || riverAt(x, z).d < 12) continue;
+    spots.push({ x, z, y: h - 0.5, s: 0.8 + Math.random() * 0.8, r: Math.random() * 6.28, lean: (Math.random() - 0.5) * 0.3 });
   }
   const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, spots.length);
   const crowns = new THREE.InstancedMesh(crownGeo, frondMat, spots.length);
@@ -1520,6 +1614,28 @@ const skyLanterns = [];
       spots.push({ x, y: heightAt(x, z) - 0.1, z, rot: Math.random() * 6.28, species: r < 0.3 ? 'banana' : r < 0.55 ? 'monstera' : r < 0.75 ? 'bougain' : 'fern', s: 0.9 + Math.random() * 0.7 });
     }
   }
+  // jungle over the outer lands, kept off the river banks, the road and the market square
+  for (let i = 0; i < QUALITY.bushes * 1.6; i++) {
+    const x = WORLD.x0 + 15 + Math.random() * (W - 30), z = -25 + Math.random() * 170;
+    if (Math.abs(x) < 125) continue;
+    const h = heightAt(x, z); if (h < 0.9) continue;
+    if (Math.hypot(x - MARKET.x, z - MARKET.z) < 24 || road2At(x, z).d < 5 || riverAt(x, z).d < 10) continue;
+    spots.push({ x, y: h - 0.1, z, rot: Math.random() * 6.28, species: pickJungle(), s: 0.8 + Math.random() * 0.7 });
+  }
+  // denser jungle where the kids actually go: both sides of the market road, around the market, and the river hills
+  const clearOuter = (x, z) => Math.hypot(x - MARKET.x, z - MARKET.z) < 23 || road2At(x, z).d < 5 || riverAt(x, z).d < 10;
+  for (let i = 0; i < QUALITY.bushes * 1.4; i++) {
+    let x, z; const r = Math.random();
+    if (r < 0.35) { const P = ROAD2.pts, j = Math.floor(Math.random() * (P.length - 1)), t = Math.random(), side = Math.random() < 0.5 ? -1 : 1;
+      const dx = P[j + 1][0] - P[j][0], dz = P[j + 1][1] - P[j][1], L = Math.hypot(dx, dz), off = 6 + Math.random() * 22;
+      x = P[j][0] + dx * t - (dz / L) * side * off; z = P[j][1] + dz * t + (dx / L) * side * off; }
+    else if (r < 0.6) { const a = Math.random() * 6.28, rr = 24 + Math.random() * 22; x = MARKET.x + Math.cos(a) * rr; z = MARKET.z + Math.sin(a) * rr; }
+    else { const P = RIVER.pts, j = 2 + Math.floor(Math.random() * (P.length - 3)), t = Math.random(), side = Math.random() < 0.5 ? -1 : 1;
+      const dx = P[j + 1][0] - P[j][0], dz = P[j + 1][1] - P[j][1], L = Math.hypot(dx, dz), off = 20 + Math.random() * 40;
+      x = P[j][0] + dx * t - (dz / L) * side * off; z = P[j][1] + dz * t + (dx / L) * side * off; }
+    const h = heightAt(x, z); if (h < 0.9 || clearOuter(x, z)) continue;
+    spots.push({ x, y: h - 0.1, z, rot: Math.random() * 6.28, species: pickJungle(), s: 0.85 + Math.random() * 0.8 });
+  }
   for (let i = spots.length - 1; i >= 0; i--) if (keepClear(spots[i].x, spots[i].z)) spots.splice(i, 1);
   plantField(scene, spots, T, causticUniforms.uTime, { shadows: true });
   // frangipani blossoms resting on the shrubs closest to the beach
@@ -1947,8 +2063,8 @@ function walkable(x0, z0, x1, z1, k) {
   const g0 = heightAt(x0, z0), g1 = heightAt(x1, z1);
   // walls of the buildings (a kid can still walk up their stairs, see groundAt)
   { const feet = k && k.fy !== undefined ? k.fy : Math.max(g0, floorAt(x0, z0, g0 + 0.2)); if (blockedAt(x1, z1, feet)) return false; }
-  if (g1 < -0.55 && !(k && k.clips && k.clips.swim && z1 > -78 && Math.abs(x1) < 66)) return false; // deep water, unless they can swim
-  if (Math.abs(x1) > 72 || z1 > 168 || z1 < -40) return false;     // edge of the playable island
+  if (g1 < -0.55 && !(k && k.clips && k.clips.swim && ((z1 > -78 && Math.abs(x1) < 66) || riverAt(x1, z1).d < 10))) return false; // deep water, unless they can swim (the bay and the river)
+  if (!inWorld(x1, z1)) return false;                              // edge of the playable island
   const step = Math.hypot(x1 - x0, z1 - z0) || 0.001;
   if ((g1 - g0) / step > 0.85 && g1 > 3) return false;            // too steep to climb (cliffs, jungle hills)
   for (const b of barriers) if (b.locked() && segDist(x1, z1, b) < b.w && segDist(x0, z0, b) >= b.w) return false;
@@ -2088,7 +2204,7 @@ const game = initGameplay({
     buildSpot: { x: BUILD_ZONE.x, z: BUILD_ZONE.z, r: 9 },
     shrines: SHRINES,
     tabletArea: { x: 0, z: TEMPLE.z - 12, r0: 3, r1: 11 },
-    extraPois: [{ x: 0, z: -62, icon: '🐠', size: 14 }, { x: VILLAGE.x, z: VILLAGE.z, icon: '🏘️', size: 14 }, { x: 21, z: TEMPLE.z + 6, icon: '💦', size: 10 }, { x: -11, z: 129, icon: '💦', size: 10 }, { x: -17, z: TEMPLE.z + 2, icon: '🌳', size: 12 }],
+    extraPois: [{ x: -372, z: 60, icon: '🌳', size: 14 }, { x: -200, z: 8, icon: '🛶', size: 12 }, { x: MARKET.x, z: MARKET.z, icon: '🏮', size: 14 }, { x: 0, z: -62, icon: '🐠', size: 14 }, { x: VILLAGE.x, z: VILLAGE.z, icon: '🏘️', size: 14 }, { x: 21, z: TEMPLE.z + 6, icon: '💦', size: 10 }, { x: -11, z: 129, icon: '💦', size: 10 }, { x: -17, z: TEMPLE.z + 2, icon: '🌳', size: 12 }],
     onStep: (n, silent) => questVisuals(n, silent),
     onShrine: (i) => { shrineGlow[i].intensity = 6; },
   },
@@ -2103,7 +2219,7 @@ let templeAwake = false;
 questVisuals(game.step(), true);
 SHRINES.forEach((sh, i) => { if (game.shrineDone(i)) shrineGlow[i].intensity = 6; });
 vehicles = initVehicles({
-  scene, gltf, kids, heightAt, shoreZ, walkable, pushOut, play, game, input,
+  scene, gltf, kids, heightAt, shoreZ, walkable, pushOut, play, game, input, riverAt,
   isJoined: (i) => joined[i], refreshRing, ringColor: (i) => RING_COLORS[i] || '#fff',
 });
 window.__veh = vehicles;
@@ -2121,6 +2237,15 @@ window.__veh = vehicles;
 }
 // the reef under the lagoon
 sea = initSea({ scene, gltf, heightAt, game, kids, isJoined: (i) => joined[i], uTime: causticUniforms.uTime });
+// the wider world: each region is built only when someone comes near
+const regions = regionLoader({ scene, camera, kids, isJoined: (i) => joined[i] });
+regions.add({ name: 'mangrove', x: -255, z: 28, r: 125, build: (group) => buildMangrove({ group, heightAt, river: RIVER.pts, game, kids, isJoined: (i) => joined[i] }) });
+{
+  const [ax, az] = ROAD2.pts[ROAD2.pts.length - 2], [bx, bz] = ROAD2.pts[ROAD2.pts.length - 1];
+  const gate = { x: bx + 3, z: bz + (bz - az) / (bx - ax) * 3, rot: Math.atan2(bx - ax, bz - az) };
+  regions.add({ name: 'market', x: MARKET.x, z: MARKET.z, r: 40, build: (group) => buildMarket({ group, heightAt, M: MARKET, gate, game, kids, isJoined: (i) => joined[i] }) });
+}
+window.__regions = regions;
 window.__sea = sea;
 wardrobe = initWardrobe({ scene, kids, gltf: new GLTFLoader() });
 menu = initMenu({
@@ -2153,9 +2278,9 @@ game.setBuilding(building);
 window.__build = building;
 minimap = createMinimap({
   heightAt,
-  onPath: (x, z) => PATHS.some((S) => z > S.z0 - 3 && z < S.z1 + 2) && Math.abs(x - pathX(z)) < PATH.w * 0.9,
+  onPath: (x, z) => (PATHS.some((S) => z > S.z0 - 3 && z < S.z1 + 2) && Math.abs(x - pathX(z)) < PATH.w * 0.9) || road2At(x, z).d < 3,
   karsts: karstQueue.map((k) => ({ x: k.x, z: k.z, r: k.r })),
-  regions: [{ x: 0, z: -14, name: 'המפרץ הקסום' }, { x: 14, z: 45, name: "שביל הג'ונגל" }, { x: 0, z: 80, name: 'המקדש העתיק' }, { x: 0, z: 170, name: 'הטירה שלכם' }],
+  regions: [{ x: -250, z: 40, name: 'נהר המנגרובים' }, { x: 198, z: 92, name: 'שוק הלילה' }, { x: 0, z: -14, name: 'המפרץ הקסום' }, { x: 14, z: 45, name: "שביל הג'ונגל" }, { x: 0, z: 80, name: 'המקדש העתיק' }, { x: 0, z: 170, name: 'הטירה שלכם' }],
 });
 window.__map = minimap;
 window.__game = game; window.__kids = kids;
@@ -2288,6 +2413,7 @@ function tick() {
   if (wardrobe) wardrobe.update(dt, clockT);
   if (village) village.update(dt, clockT);
   if (sea) sea.update(dt, clockT);
+  regions.update(dt, clockT);
   updateHint(dt);
   game.update(dt, t);
   updateWater(dt, clockT);

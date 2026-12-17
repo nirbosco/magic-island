@@ -1,8 +1,9 @@
 // Island map: a painted top-down map drawn once from the terrain, with live kid markers,
 // landmarks and a pulsing star on the next goal. Small in the corner; big on Start / M.
 
-const X0 = -92, X1 = 92, Z0 = -66, Z1 = 176;   // world area the map covers
-const W = 300, H = Math.round(W * (Z1 - Z0) / (X1 - X0));
+const X0 = -400, X1 = 285, Z0 = -66, Z1 = 176;   // world area the map covers (1 map pixel = 1 metre)
+const W = X1 - X0, H = Z1 - Z0;
+const VW = 184, VH = H;                          // the corner map shows a window this big that follows the players
 
 function mix(a, b, t) { return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; }
 const hex = (h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
@@ -16,10 +17,13 @@ export function createMinimap({ heightAt, onPath, karsts = [], regions = [] }) {
   const g = base.getContext('2d');
   const img = g.createImageData(W, H);
   const C = { deep: hex('#2a86a6'), lagoon: hex('#4cc3c0'), sand: hex('#efdcaa'), path: hex('#c79b5d'), low: hex('#86c45f'), high: hex('#2f6b36'), rock: hex('#9a8f7c'), paper: hex('#f3e4c1') };
+  // heights once per pixel; slopes come from the neighbours
+  const HG = new Float32Array(W * H);
+  for (let py = 0; py < H; py++) for (let px = 0; px < W; px++) HG[py * W + px] = heightAt(X1 - px, Z1 - py);
   for (let py = 0; py < H; py++) {
     for (let px = 0; px < W; px++) {
-      const x = X1 - (px / W) * (X1 - X0), z = Z1 - (py / H) * (Z1 - Z0);
-      const h = heightAt(x, z);
+      const x = X1 - px, z = Z1 - py;
+      const h = HG[py * W + px];
       let c;
       if (h < -2.6) c = C.deep;
       else if (h < -0.45) c = mix(C.deep, C.lagoon, (h + 2.6) / 2.15);
@@ -27,7 +31,7 @@ export function createMinimap({ heightAt, onPath, karsts = [], regions = [] }) {
       else {
         c = mix(C.low, C.high, Math.min(1, (h - 0.7) / 18));
         // steep ground reads as rock
-        const sl = Math.abs(heightAt(x + 1, z) - h) + Math.abs(heightAt(x, z + 1) - h);
+        const sl = Math.abs(HG[py * W + Math.max(0, px - 1)] - h) + Math.abs(HG[Math.max(0, py - 1) * W + px] - h);
         if (sl > 1.3) c = mix(c, C.rock, Math.min(1, (sl - 1.3) / 1.5));
         if (onPath(x, z)) c = C.path;
       }
@@ -53,17 +57,17 @@ export function createMinimap({ heightAt, onPath, karsts = [], regions = [] }) {
   // ---- DOM ----
   const css = document.createElement('style');
   css.textContent = `
-  .mmap{position:fixed;left:1.6vw;bottom:2vh;width:13.5vw;min-width:150px;aspect-ratio:${W}/${H};border-radius:18px;overflow:hidden;
+  .mmap{position:fixed;left:1.6vw;bottom:2vh;width:13.5vw;min-width:150px;aspect-ratio:${VW}/${VH};border-radius:18px;overflow:hidden;
     box-shadow:0 8px 28px rgba(0,0,0,.35),inset 0 0 0 3px rgba(255,236,190,.9);z-index:20;pointer-events:none;transition:all .35s cubic-bezier(.2,.8,.2,1)}
   .mmap canvas{width:100%;height:100%;display:block}
-  .mmap.big{left:50%;bottom:50%;transform:translate(-50%,50%);width:auto;height:86vh;border-radius:26px;box-shadow:0 20px 80px rgba(0,0,0,.6),inset 0 0 0 5px rgba(255,236,190,.95)}
+  .mmap.big{left:50%;bottom:50%;transform:translate(-50%,50%);width:94vw;height:auto;aspect-ratio:${W}/${H};border-radius:26px;box-shadow:0 20px 80px rgba(0,0,0,.6),inset 0 0 0 5px rgba(255,236,190,.95)}
   .mmap-shade{position:fixed;inset:0;background:rgba(10,20,30,.45);opacity:0;transition:opacity .3s;z-index:19;pointer-events:none}
   .mmap-shade.on{opacity:1}
   .mmap-goal{position:fixed;left:50%;bottom:4vh;transform:translateX(-50%);z-index:21;color:#fff;font:800 2.2vh Rubik,Arial;text-shadow:0 2px 8px #000;opacity:0;transition:opacity .3s;direction:rtl;pointer-events:none}
   .mmap-goal.on{opacity:1}`;
   document.head.appendChild(css);
   const wrap = document.createElement('div'); wrap.className = 'mmap';
-  const cv = document.createElement('canvas'); cv.width = W * 2; cv.height = H * 2; wrap.appendChild(cv);
+  const cv = document.createElement('canvas'); cv.width = VW * 2; cv.height = VH * 2; wrap.appendChild(cv);
   const shade = document.createElement('div'); shade.className = 'mmap-shade';
   const goalEl = document.createElement('div'); goalEl.className = 'mmap-goal';
   document.body.append(shade, wrap, goalEl);
@@ -74,14 +78,24 @@ export function createMinimap({ heightAt, onPath, karsts = [], regions = [] }) {
   let big = false;
   function emoji(e, x, y, size) { ctx.font = `${size}px "Apple Color Emoji","Segoe UI Emoji",sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(e, x, y); }
   return {
-    toggle(on = !big) { big = on; wrap.classList.toggle('big', big); shade.classList.toggle('on', big); goalEl.classList.toggle('on', big); },
+    toggle(on = !big) {
+      big = on; wrap.classList.toggle('big', big); shade.classList.toggle('on', big); goalEl.classList.toggle('on', big);
+      cv.width = (big ? W : VW) * (big ? 2.4 : 2); cv.height = (big ? H : VH) * (big ? 2.4 : 2);
+    },
     get big() { return big; },
     // players: [{x,z,heading,color,face}], pois: [{x,z,icon,dim,size}], goal: {x,z,text}
     draw(players, pois, goal, t) {
-      ctx.setTransform(2, 0, 0, 2, 0, 0);
+      // the corner map follows the players; the big one shows the whole island
+      const S = big ? 2.4 : 2; let sx = 0;
+      if (!big && players.length) {
+        const cx = players.reduce((a, pl) => a + toMap(pl.x, pl.z)[0], 0) / players.length;
+        sx = Math.max(0, Math.min(W - VW, cx - VW / 2));
+      }
+      ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height);
+      ctx.setTransform(S, 0, 0, S, -sx * S, 0);
       ctx.drawImage(base, 0, 0);
       if (big) {
-        ctx.font = '800 9px Rubik,Arial'; ctx.textAlign = 'center'; ctx.fillStyle = 'rgba(60,35,10,.85)';
+        ctx.font = '800 7px Rubik,Arial'; ctx.textAlign = 'center'; ctx.fillStyle = 'rgba(60,35,10,.85)';
         for (const r of regions) { const [mx, my] = toMap(r.x, r.z); ctx.fillText(r.name, mx, my); }
       }
       for (const p of pois) {
