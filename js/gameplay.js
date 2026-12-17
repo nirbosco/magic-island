@@ -70,6 +70,7 @@ const sfx = {
   boop: () => { tone(330, 0.12, 'sine', 0.12); tone(250, 0.16, 'sine', 0.1, 0.08); },
   call: () => [392, 494, 587, 784, 988].forEach((f, i) => tone(f, 0.5, 'sine', 0.05, i * 0.12)),
   catch: () => [880, 1175, 1568, 2093].forEach((f, i) => tone(f, 0.22, 'triangle', 0.09, i * 0.05)),
+  honk: () => { tone(440, 0.18, 'square', 0.05); tone(554, 0.18, 'square', 0.05); tone(440, 0.2, 'square', 0.05, 0.22); tone(554, 0.2, 'square', 0.05, 0.22); },
 };
 
 // ---------------- DOM ----------------
@@ -275,6 +276,7 @@ export function initGameplay({ scene, camera, kids, input, heightAt, shoreZ, lan
       if (st.kind === 'temple' && (Q.step !== 2 || LH.active)) continue;
       if (st.kind === 'build' && (Q.step < 4 || (building && building.active(k.player)))) continue;
       if ((st.kind === 'lantern' || st.kind === 'elephant' || st.kind === 'turtle') && LH.active) continue;
+      if (st.kind === 'custom' && st.ok && !st.ok(k)) continue;
       const d = Math.hypot(p.x - st.pos.x, p.z - st.pos.z);
       if (d < st.r && d < bd) { best = st; bd = d; }
     }
@@ -697,6 +699,7 @@ export function initGameplay({ scene, camera, kids, input, heightAt, shoreZ, lan
     interact(k) {
       const p = players[k.player]; if (!p || p.quiz) return false;
       const st = nearestStation(k); if (!st) return false;
+      if (st.kind === 'custom') { st.act(k); return true; }
       if (st.kind === 'turtle') { startJellyGame(); return true; }
       if (st.kind === 'temple') { startLetters(); return true; }
       if (st.kind === 'shrine') {
@@ -709,6 +712,10 @@ export function initGameplay({ scene, camera, kids, input, heightAt, shoreZ, lan
     },
     reset() { localStorage.removeItem(SAVE_KEY); location.reload(); },
     swapped() { updateCards(); },
+    // other systems (vehicles, races) add their own X-prompts: pos may be a live Vector3 that moves
+    addStation(st) { stations.push({ kind: 'custom', ...st }); },
+    kidLevel: (i, topic) => { const p = players[i]; return p && p.ks ? (p.ks.learner.levels[topic] || 2) : 2; },
+    kidRecord: (i, topic, ok) => { const p = players[i]; if (p && p.ks) { p.ks.learner.record(topic, ok); persist(); } },
     step: () => Q.step,
     debugStep(n) { setStep(n, true); },
     debugLetters() { startLetters(); },
@@ -784,7 +791,7 @@ export function initGameplay({ scene, camera, kids, input, heightAt, shoreZ, lan
           promptEls[i].style.display = 'none';
           return;
         }
-        const st = k && isActive(i) && nearestStation(k);
+        const st = k && !k.vehicle && isActive(i) && nearestStation(k);
         const el = promptEls[i];
         if (st) {
           v.copy(k.holder.position); v.y += 1.9; v.project(camera);

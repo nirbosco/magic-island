@@ -16,10 +16,11 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { Input } from './input.js';
 import { createMinimap } from './minimap.js';
 import { initBuilding } from './build.js';
+import { initVehicles } from './vehicles.js';
 import { initGameplay } from './gameplay.js';
 
 const solids = []; // {x,z,r} things the kids bump into
-let building = null, minimap = null;
+let building = null, minimap = null, vehicles = null;
 const climbs = []; // vine-covered rock pillars the kids can climb
 const barriers = []; // story gates: a segment { ax, az, bx, bz, w, locked() }
 const obstacles = []; // jungle path challenges: a segment { ax, az, bx, bz, w, kind: 'jump' | 'duck' }
@@ -1627,7 +1628,8 @@ function updatePlayers(dt) {
     // a player who hasn't touched anything for 40s while the other one plays steps back, and their kid follows along again
     if (joined[k.player] && idleFor[k.player] > 40 && joined.some((j, i) => j && i !== k.player && (idleFor[i] || 0) < 5)) { joined[k.player] = false; kids.forEach(refreshRing); game && game.swapped(); }
     if (deliberate && !joined[k.player]) { showHint(12); joined[k.player] = true; kids.forEach(refreshRing); game && game.swapped(); }
-    if (!joined[k.player]) { companion(k, dt); continue; }
+    if (!joined[k.player]) { if (!k.vehicle) companion(k, dt); continue; }
+    if (k.vehicle && vehicles) { vehicles.control(k, s, fwd, right, dt); if (touched) lastActive = k.player; continue; }
     if (touched) lastActive = k.player;
     // build mode takes over the buttons (A place, B remove, LB/RB block type, X leave)
     const bm = !!(building && building.active(k.player));
@@ -1807,12 +1809,15 @@ function followCamera(dt) {
   const c = new THREE.Vector3(); ps.forEach((k) => c.add(k.holder.position)); c.multiplyScalar(1 / ps.length);
   let spread = 0; ps.forEach((k) => { spread = Math.max(spread, k.holder.position.distanceTo(c)); });
   // behind / front: the camera swings around to follow the kid's heading (slowly, so it never feels jerky)
-  if (M.id === 'behind' || M.id === 'front') {
-    const want = lead.heading + (M.id === 'behind' ? Math.PI : 0);
+  // a kid at the wheel always gets the chase camera, whatever mode is picked
+  const driving = !!(lead.vehicle && lead.seat === 'driver');
+  if (M.id === 'behind' || M.id === 'front' || driving) {
+    const want = lead.heading + (M.id === 'front' && !driving ? 0 : Math.PI);
     let d = want - camYaw; d = Math.atan2(Math.sin(d), Math.cos(d));
-    if (lead.speed > 0.3 || M.id === 'front') camYaw += d * Math.min(1, dt * (M.id === 'front' ? 3 : 1.6));
+    if (lead.speed > 0.3 || M.id === 'front') camYaw += d * Math.min(1, dt * (M.id === 'front' && !driving ? 3 : driving ? 2.2 : 1.6));
   }
   let dist = Math.min(M.id === 'high' ? 30 : 14, (M.dist + (M.id === 'shared' ? spread * 0.6 : 0)) * camZoom);
+  if (driving && M.id !== 'high') dist = Math.max(dist, 8.5 * camZoom);
   // don't let a palm trunk, lantern pole or statue stand between the camera and the kids: come in front of it
   if (M.id !== 'high') {
     const ux = Math.sin(camYaw), uz = Math.cos(camYaw);
@@ -1869,6 +1874,11 @@ function questVisuals(n, silent) {
 let templeAwake = false;
 questVisuals(game.step(), true);
 SHRINES.forEach((sh, i) => { if (game.shrineDone(i)) shrineGlow[i].intensity = 6; });
+vehicles = initVehicles({
+  scene, gltf, kids, heightAt, shoreZ, walkable, pushOut, play, game, input,
+  isJoined: (i) => joined[i], refreshRing, ringColor: (i) => RING_COLORS[i] || '#fff',
+});
+window.__veh = vehicles;
 building = initBuilding({
   scene, tex: (u) => tex(u), zone: BUILD_ZONE, groundAt: (x, z) => heightAt(x, z), input,
   getShells: (i) => game.shells(i), spendShells: (i, n) => game.spend(i, n), toast: (h) => game.toast(h), sfx: game.sfx, kidsRef: () => kids,
@@ -1935,6 +1945,7 @@ function tick() {
   waterMat.uniforms.uTime.value = t;
 
   updatePlayers(dt);
+  if (vehicles) vehicles.update(dt, clockT);
   updateHint(dt);
   game.update(dt, t);
   clockT = t;
