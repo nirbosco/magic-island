@@ -136,6 +136,7 @@ function css() {
   .quiz .vis.small { font-size: 3.4vh; font-weight: 700; color: #2b2030; }
   .quiz .opts { direction: ltr; display: grid; grid-template-columns: 1fr 1fr 1fr; grid-template-rows: auto auto auto; gap: .9vh; margin-top: 1.4vh;
     grid-template-areas: ". y ." "x . b" ". a ."; }
+  .quiz .opt { cursor: pointer; } .quiz .opt:hover { filter: brightness(1.04); transform: translateY(-.2vh); }
   .quiz .opt[data-k="a"] { grid-area: a; } .quiz .opt[data-k="b"] { grid-area: b; } .quiz .opt[data-k="x"] { grid-area: x; } .quiz .opt[data-k="y"] { grid-area: y; }
   .quiz .opts .hub { grid-area: 2 / 2; display: grid; place-items: center; font-size: 3.2vh; opacity: .35; }
   .quiz .opt { direction: rtl; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: .7vh; padding: 1.1vh .8vh; border-radius: 2vh; background: #fff; border: .35vh solid #eadfd2;
@@ -305,6 +306,8 @@ export function initGameplay({ scene, camera, kids, input, heightAt, shoreZ, lan
     el.className = 'quiz'; el.style.setProperty('--c', p.info.color); el.style[p.info.side] = '2.4vw';
     document.body.appendChild(el);
     p.quiz = { el, st, ks: p.ks, n: 0, total: st.topics.length, results: [], q: null, lock: 0 };
+    // with keyboard and mouse an answer can simply be clicked
+    el.addEventListener('click', (e) => { const o = e.target.closest('.opt'); if (o && p.quiz && p.quiz.el === el) answer(p, +o.dataset.i); });
     sfx.open();
     nextQuestion(p);
     requestAnimationFrame(() => el.classList.add('show'));

@@ -16,10 +16,20 @@ window.addEventListener('keydown', (e) => {
 window.addEventListener('keyup', (e) => keys.delete(e.code));
 window.addEventListener('blur', () => keys.clear());
 
+// mouse: movement is collected between frames (pointer lock gives raw deltas), plus wheel and buttons
+const mouse = { dx: 0, dy: 0, wheel: 0, left: false, right: false, locked: false };
+window.addEventListener('mousemove', (e) => { if (mouse.locked) { mouse.dx += e.movementX || 0; mouse.dy += e.movementY || 0; } });
+window.addEventListener('wheel', (e) => { mouse.wheel += Math.sign(e.deltaY); }, { passive: true });
+window.addEventListener('mousedown', (e) => { if (!mouse.locked) return; if (e.button === 0) mouse.left = true; if (e.button === 2) mouse.right = true; });
+window.addEventListener('mouseup', (e) => { if (e.button === 0) mouse.left = false; if (e.button === 2) mouse.right = false; });
+window.addEventListener('contextmenu', (e) => { if (mouse.locked) e.preventDefault(); });
+document.addEventListener('pointerlockchange', () => { mouse.locked = !!document.pointerLockElement; if (!mouse.locked) { mouse.left = mouse.right = false; } });
+export { mouse };
+
 const BTN = ['a', 'b', 'x', 'y', 'start', 'up', 'down', 'left', 'right', 'lt', 'rt', 'lb', 'rb', 'view', 'mute'];
 
 function emptyState() {
-  const s = { move: { x: 0, y: 0 }, gas: 0, brake: 0, connected: false, source: null };
+  const s = { move: { x: 0, y: 0 }, gas: 0, brake: 0, connected: false, source: null, lookX: 0, lookY: 0, wheel: 0 };
   for (const b of BTN) { s[b] = false; s[b + 'Pressed'] = false; }
   return s;
 }
@@ -29,15 +39,18 @@ export class Input {
     this.players = [emptyState(), emptyState(), emptyState()];
     this.prev = [{}, {}, {}];
     this.any = emptyState();
+    this.mode = 'pad'; // 'pad': controllers first, keyboards after them; 'kbm': player 1 on keyboard and mouse
   }
 
   // Map: player i -> gamepad index i if present, else keyboard layout.
   update() {
     const pads = (navigator.getGamepads ? Array.from(navigator.getGamepads()) : []).filter(Boolean);
     let kbUsed = 0;
+    const kbm = this.mode === 'kbm';
     for (let i = 0; i < 3; i++) {
       const s = emptyState();
-      const pad = pads[i];
+      // keyboard-and-mouse: player 1 is the keyboard, player 2 the first controller (or the arrow keys), player 3 the second controller
+      const pad = kbm ? (i === 0 ? null : pads[i - 1]) : pads[i];
       if (pad) {
         s.connected = true; s.source = 'pad';
         const ax = pad.axes;
@@ -53,7 +66,7 @@ export class Input {
         s.brake = Math.max(v(6), s.b ? 1 : 0);
         // the d-pad is reserved for the camera (up/down zoom, left/right turn)
         s.rx = dz(ax[2] || 0); s.ry = dz(ax[3] || 0);
-      } else if (kbUsed < KEY_LAYOUTS.length && i - pads.length >= 0) {
+      } else if (kbUsed < KEY_LAYOUTS.length && (kbm ? (i === 0 || i - 1 - pads.length >= 0) : i - pads.length >= 0)) {
         const L = KEY_LAYOUTS[kbUsed++];
         s.connected = true; s.source = 'kb';
         const k = (c) => keys.has(c);
@@ -64,6 +77,15 @@ export class Input {
         // number keys act as answer buttons a/b/x/y
         if (k(L.ans[0])) s.a = true; if (k(L.ans[1])) s.b = true; if (k(L.ans[2])) s.x = true; if (k(L.ans[3])) s.y = true;
         s.gas = s.up ? 1 : 0; s.brake = s.down ? 1 : 0;
+        if (kbm && kbUsed === 1) {
+          // the mouse turns the camera, the left button talks / acts, the right button cheers, the wheel zooms; Shift walks
+          s.source = 'kbm';
+          s.lookX = mouse.dx; s.lookY = mouse.dy; s.wheel = mouse.wheel; mouse.dx = mouse.dy = mouse.wheel = 0;
+          if (mouse.left) s.x = true; if (mouse.right) s.y = true;
+          if (k('ShiftLeft')) { s.move.x *= 0.45; s.move.y *= 0.45; } // Shift: walk instead of run
+          if (k('KeyC') || k('ControlLeft')) s.b = true; // C / Ctrl: crouch, or slide while running
+          s.start = k('KeyM'); // Escape belongs to the browser here: it releases the mouse
+        }
       }
       const p = this.prev[i];
       for (const bn of BTN) { s[bn + 'Pressed'] = s[bn] && !p[bn]; p[bn] = s[bn]; }

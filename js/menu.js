@@ -71,8 +71,9 @@ export function initMenu(o) {
 
   const W = loadWardrobe();
   const saved = (() => { try { return JSON.parse(localStorage.getItem('magic-bay-setup') || '{}'); } catch (e) { return {}; } })();
-  const S = { on: false, count: saved.count || 1, pick: saved.pick || ['gal', 'or'], focus: [1, 0], preview: [{}, {}], msg: ['', ''], rep: [0, 0] };
-  const ROWS = [['count', 'kid', 'head', 'hat', 'back', 'pet', 'sound', 'go'], ['kid', 'head', 'hat', 'back', 'pet', 'go']];
+  const hasPad = () => (navigator.getGamepads ? Array.from(navigator.getGamepads()) : []).some(Boolean);
+  const S = { on: false, ctrl: saved.ctrl || (hasPad() ? 'pad' : 'kbm'), count: saved.count || 1, pick: saved.pick || ['gal', 'or'], focus: [1, 0], preview: [{}, {}], msg: ['', ''], rep: [0, 0] };
+  const ROWS = [['count', 'kid', 'head', 'hat', 'back', 'pet', 'ctrl', 'sound', 'go'], ['kid', 'head', 'hat', 'back', 'pet', 'go']];
   const kidObj = (id) => kids.find((k) => k.name === `kid-${id}`);
   const shellsOf = (id) => (game.kidShells ? game.kidShells(id) : 0);
 
@@ -88,7 +89,7 @@ export function initMenu(o) {
     for (let i = 0; i < players; i++) {
       const id = S.pick[i], kd = KIDS.find((x) => x.id === id), fr = ROWS[i][S.focus[i]];
       const of = outfit(i);
-      h += `<div class="panel p${i}" style="--pc:${COLORS[i]}"><h2>שחקן ${i + 1}${players > 1 ? ` · שלט ${i + 1}` : ''}</h2>
+      h += `<div class="panel p${i}" style="--pc:${COLORS[i]}"><h2>שחקן ${i + 1} · ${who(i)}</h2>
         <div class="row kidrow ${fr === 'kid' ? 'focus' : ''}"><button class="arrow" data-p="${i}" data-row="kid" data-d="-1">›</button><div class="mid"><img src="${kd.face}" alt=""><b>${kd.name}</b></div><button class="arrow" data-p="${i}" data-row="kid" data-d="1">‹</button></div>
         <div class="shells">🐚 ${shellsOf(id)} צדפים</div>`;
       for (const slot of SLOTS) {
@@ -99,7 +100,7 @@ export function initMenu(o) {
     }
     const f0 = ROWS[0][S.focus[0]];
     h += `<div class="help">מקל למעלה ולמטה: לבחור שורה · ימינה ושמאלה: להחליף · A: לקנות פריט נעול או להתחיל</div>
-      <div class="bottom"><button class="btn snd ${f0 === 'sound' ? 'focus' : ''}" data-act="sound" style="--fc:${COLORS[0]}">${isMuted() ? '🔇 קול כבוי' : '🔊 קול דולק'}</button>
+      <div class="bottom"><button class="btn snd ${f0 === 'ctrl' ? 'focus' : ''}" data-act="ctrl" style="--fc:${COLORS[0]}">${S.ctrl === 'kbm' ? '⌨️🖱️ מקלדת ועכבר' : '🎮 שלטים'}</button><button class="btn snd ${f0 === 'sound' ? 'focus' : ''}" data-act="sound" style="--fc:${COLORS[0]}">${isMuted() ? '🔇 קול כבוי' : '🔊 קול דולק'}</button>
       <button class="btn go ${f0 === 'go' ? 'focus' : ''}" data-act="go" style="--fc:${COLORS[0]}"><span class="a">A</span>יאללה לשחק!</button></div>`;
     root.innerHTML = h;
   }
@@ -108,10 +109,17 @@ export function initMenu(o) {
     if (b.dataset.count) { setCount(+b.dataset.count); }
     else if (b.dataset.row) { const i = +b.dataset.p; S.focus[i] = ROWS[i].indexOf(b.dataset.row); change(i, +b.dataset.d); }
     else if (b.dataset.act === 'sound') { toggleMute(); render(); }
+    else if (b.dataset.act === 'ctrl') setCtrl(S.ctrl === 'kbm' ? 'pad' : 'kbm');
     else if (b.dataset.act === 'go') start();
     b.blur();
   });
 
+  // who each player plays with, shown on their panel
+  function who(i) {
+    if (S.ctrl === 'kbm') return i === 0 ? 'מקלדת ועכבר' : hasPad() ? 'שלט' : 'חצים ו-Enter';
+    return hasPad() ? `שלט ${i + 1}` : i === 0 ? 'WASD ורווח' : 'חצים ו-Enter';
+  }
+  function setCtrl(c) { S.ctrl = c; input.mode = c; game.sfx && game.sfx.open(); render(); }
   function setCount(n) { S.count = n; if (n === 2 && S.pick[1] === S.pick[0]) S.pick[1] = KIDS.find((k) => k.id !== S.pick[0]).id; stage(); redressAll(); render(); }
   function change(i, d) {
     const row = ROWS[i][S.focus[i]];
@@ -193,6 +201,7 @@ export function initMenu(o) {
         if (buy(i)) continue;
         if (row === 'go') start();
         else if (row === 'sound') { toggleMute(); render(); }
+        else if (row === 'ctrl') setCtrl(S.ctrl === 'kbm' ? 'pad' : 'kbm');
         else if (row === 'count') setCount(S.count === 1 ? 2 : 1);
       }
       if (s.startPressed && i === 0) start();
@@ -200,16 +209,17 @@ export function initMenu(o) {
   }
 
   function open() {
+    input.mode = S.ctrl;
     S.on = true; root.classList.add('on'); document.body.classList.add('in-home'); homeBtn.style.display = 'none';
     S.focus = [ROWS[0].indexOf('go'), 0]; S.preview = [{}, {}]; S.msg = ['', ''];
     stage(); clearView(); redressAll(); render(); o.onOpen && o.onOpen();
   }
   function start() {
     S.preview = [{}, {}]; redressAll();
-    localStorage.setItem('magic-bay-setup', JSON.stringify({ count: S.count, pick: S.pick }));
+    localStorage.setItem('magic-bay-setup', JSON.stringify({ count: S.count, pick: S.pick, ctrl: S.ctrl }));
     S.on = false; root.classList.remove('on'); document.body.classList.remove('in-home'); homeBtn.style.display = '';
     kids.forEach((k) => { k.holder.visible = true; }); hidden.forEach((h) => { h.visible = true; }); hidden.length = 0;
-    onStart({ count: S.count, pick: S.pick.slice(0, S.count) });
+    onStart({ count: S.count, pick: S.pick.slice(0, S.count), ctrl: S.ctrl });
   }
   return { open, update, camera, active: () => S.on, dressAll: redressAll };
 }

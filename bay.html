@@ -20,6 +20,11 @@
   #hint.on { opacity: 1; }
   #hint span { display: inline-flex; align-items: center; gap: .8vh; }
   #hint b { display: inline-grid; place-items: center; min-width: 3.8vh; height: 3.8vh; padding: 0 .6vh; border-radius: 1.9vh; color: #fff; font-size: 2.2vh; box-sizing: border-box; }
+  #hint b.k { background: rgba(255,255,255,.22); min-width: auto; padding: 0 1vh; font-size: 1.9vh; }
+  .locktip { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%) scale(.9); z-index: 6; pointer-events: none; opacity: 0; transition: opacity .25s, transform .25s; padding: 2vh 3.4vh; border-radius: 3vh; background: rgba(30,12,50,.72); backdrop-filter: blur(8px); color: #fff; font: 700 3vh Fredoka, Rubik, Arial, sans-serif; text-align: center; direction: rtl; }
+  .locktip small { display: block; margin-top: .6vh; font: 500 2vh Rubik, Arial, sans-serif; opacity: .8; }
+  .locktip.on { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  body.in-home .locktip { display: none; }
   #hint .kb-line { font-size: 1.9vh; opacity: .85; flex-basis: 100%; justify-content: center; }
   body.building #hint, body.quizzing #hint { display: none; }
   #mute { position: fixed; bottom: 3vh; right: 2vh; z-index: 6; width: 6vh; height: 6vh; border-radius: 50%; border: 0; cursor: pointer;

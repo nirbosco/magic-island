@@ -13,7 +13,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { plantField, flowerField } from './plants.js';
 import { grassField } from './grass.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { Input } from './input.js';
+import { Input, mouse } from './input.js';
 import { createMinimap } from './minimap.js';
 import { initBuilding } from './build.js';
 import { initVehicles } from './vehicles.js';
@@ -1549,10 +1549,16 @@ composer.addPass(grade);
 const cam = { x: 4, z: 0, y: 3.2, yaw: 0.0, pitch: 0.02, vy: 0 };
 let cinematic = true, cineT = 0;
 const keys = new Set();
-addEventListener('keydown', (e) => { keys.add(e.code); if (mode === 'menu') return; if (e.code === 'KeyH' && menu) { menu.open(); return; } if (e.code === 'KeyC') { cinematic = true; mode = 'cinematic'; } if (e.code === 'KeyF') { cinematic = false; mode = 'free'; } if (e.code === 'KeyP') { cinematic = false; mode = 'play'; } });
+addEventListener('keydown', (e) => { keys.add(e.code); if (mode === 'menu') return; if (e.code === 'KeyH' && menu) { menu.open(); return; } if (input.mode === 'kbm') return; if (e.code === 'KeyC') { cinematic = true; mode = 'cinematic'; } if (e.code === 'KeyF') { cinematic = false; mode = 'free'; } if (e.code === 'KeyP') { cinematic = false; mode = 'play'; } });
 addEventListener('keyup', (e) => keys.delete(e.code));
 let drag = null;
-renderer.domElement.addEventListener('pointerdown', (e) => { drag = { x: e.clientX, y: e.clientY }; if (mode === 'cinematic') { cinematic = false; mode = 'free'; } });
+renderer.domElement.addEventListener('pointerdown', (e) => {
+  // keyboard-and-mouse: a click on the world captures the mouse, so moving it turns the camera
+  if (input.mode === 'kbm' && mode === 'play' && !mouse.locked && !document.body.classList.contains('quizzing') && !document.body.classList.contains('building')) {
+    renderer.domElement.requestPointerLock && renderer.domElement.requestPointerLock(); return;
+  }
+  if (mouse.locked) return;
+  drag = { x: e.clientX, y: e.clientY }; if (mode === 'cinematic') { cinematic = false; mode = 'free'; } });
 addEventListener('pointerup', () => { drag = null; });
 addEventListener('pointermove', (e) => { if (!drag) return; if (mode === 'play') camYaw -= (e.clientX - drag.x) * 0.005; else { cam.yaw -= (e.clientX - drag.x) * 0.004; cam.pitch -= (e.clientY - drag.y) * 0.003; } drag = { x: e.clientX, y: e.clientY }; });
 let prevY = false;
@@ -1585,9 +1591,10 @@ function controls(dt) {
 }
 
 // ---------------- players (controllers / keyboard) ----------------
-const input = new Input();
+const input = new Input(); window.__input = input;
 let mode = 'cinematic'; // cinematic | play | free
 let camYaw = 0, camDist = 5.5, camTilt = 0, camZoom = 1;
+const MOUSE_SENS = 1;
 // camera modes the players cycle with View (keyboard V): behind the kid, facing the kid, both kids together, high overview
 const CAM_MODES = [
   { id: 'behind', name: 'מאחורי הדמות', dist: 4.6, h: 1.9, look: 1.1 },
@@ -1653,7 +1660,7 @@ function updatePlayers(dt) {
       k.action = clipLen(k, P.dash, 0.8) * 0.95; k.actionKey = P.dash; play(k, P.dash, 0.1); input.rumble(k.player, 0.3, 120);
     }
     k.crouch = !bm && s.b && !k.airborne && k.dashT <= 0;
-    const running = s.source === 'pad' ? mag > 0.8 : true;
+    const running = s.source === 'pad' || s.source === 'kbm' ? mag > 0.8 : true;
     const target = mag > 0.15 && k.action <= 0 ? (k.swim ? 1.9 * Math.max(0.5, mag) : k.crouch ? 1.1 * Math.max(0.6, mag) : running ? P.run : P.walk * Math.max(0.5, mag)) : 0;
     if (k.dashT > 0) { k.dashT -= dt; k.speed = k.dashV * Math.max(0.35, k.dashT / 0.8); }
     else k.speed += (target - k.speed) * Math.min(1, dt * (target > k.speed ? P.accel : 9));
@@ -1746,6 +1753,9 @@ function updatePlayers(dt) {
   for (const s of input.players) {
     if (!s || !s.connected) continue;
     if (s.viewPressed && mode === 'play') setCamMode(camMode + 1);
+    if (s.lookX) camYaw -= s.lookX * 0.0026 * MOUSE_SENS;
+    if (s.lookY) camTilt = Math.max(-0.8, Math.min(1, camTilt + s.lookY * 0.0022 * MOUSE_SENS));
+    if (s.wheel) camZoom = Math.max(0.55, Math.min(2.2, camZoom + s.wheel * 0.08));
     if (s.rx) camYaw -= s.rx * dt * 2.2;
     if (s.ry) camTilt = Math.max(-0.8, Math.min(1, camTilt - s.ry * dt * 1.4));
     if (s.source === 'pad') {
@@ -1817,7 +1827,8 @@ function followCamera(dt) {
   if (M.id === 'behind' || M.id === 'front' || driving) {
     const want = lead.heading + (M.id === 'front' && !driving ? 0 : Math.PI);
     let d = want - camYaw; d = Math.atan2(Math.sin(d), Math.cos(d));
-    if (lead.speed > 0.3 || M.id === 'front') camYaw += d * Math.min(1, dt * (M.id === 'front' && !driving ? 3 : driving ? 2.2 : 1.6));
+    const mouseCam = input.mode === 'kbm' && lead.player === 0 && !driving;
+    if (!mouseCam && (lead.speed > 0.3 || M.id === 'front')) camYaw += d * Math.min(1, dt * (M.id === 'front' && !driving ? 3 : driving ? 2.2 : 1.6));
   }
   let dist = Math.min(M.id === 'high' ? 30 : 14, (M.dist + (M.id === 'shared' ? spread * 0.6 : 0)) * camZoom);
   if (driving && M.id !== 'high') dist = Math.max(dist, 8.5 * camZoom);
@@ -1889,8 +1900,11 @@ menu = initMenu({
   isMuted: () => localStorage.getItem('magic-bay-muted') === '1',
   toggleMute: () => toggleMute(),
   onOpen: () => { mode = 'menu'; cinematic = false; joined.fill(false); kids.forEach(refreshRing); },
-  onStart: ({ count, pick }) => {
+  onStart: ({ count, pick, ctrl }) => {
     playerCount = count;
+    input.mode = ctrl || 'pad';
+    // keyboard and mouse plays best from behind the kid, with the mouse captured
+    if (input.mode === 'kbm') { setCamMode(0); camTilt = 0.15; try { renderer.domElement.requestPointerLock(); } catch (e) { /* needs a click: the on-screen tip asks for one */ } }
     // the picked kids belong to the players; with one player, another kid tags along as a companion
     kids.forEach((k) => { k.player = -1; });
     pick.forEach((id, i) => { const k = kids.find((kk) => kk.name === `kid-${id}`); if (k) k.player = i; });
@@ -1952,13 +1966,25 @@ function toggleMute() {
 document.addEventListener('visibilitychange', () => { applyMute(); if (document.hidden) { document.querySelectorAll('audio').forEach((a) => { a.muted = true; }); if ('speechSynthesis' in window) speechSynthesis.cancel(); } });
 muteBtn.addEventListener('click', (e) => { e.stopPropagation(); toggleMute(); muteBtn.blur(); });
 applyMute();
+const HINT_PAD = hintEl.innerHTML;
+const HINT_KBM = '<span><b class="k">W A S D</b> הליכה</span><span><b class="k">🖱️</b> להסתכל</span><span><b class="k">רווח</b> קפיצה</span><span><b class="k">קליק</b> לדבר</span><span><b class="k">קליק ימני</b> טריק</span><span><b class="k">Shift</b> לאט</span><span><b class="k">C</b> להתכופף</span><span><b class="k">Tab</b> להחליף ילד</span><span><b class="k">גלגלת</b> זום</span><span><b class="k">M</b> מפה</span><span><b class="k">V</b> מצלמה</span><span><b class="k">N</b> שקט</span>';
+let hintMode = 'pad';
+const lockTip = document.createElement('div'); lockTip.className = 'locktip'; lockTip.innerHTML = '🖱️ לחצו על המסך כדי לשלוט עם העכבר<small>Esc משחרר את העכבר</small>'; document.body.appendChild(lockTip);
 function updateHint(dt) {
+  // keyboard and mouse: let go of the mouse whenever a panel needs the cursor, and invite a click to take it back
+  if (input.mode === 'kbm') {
+    const busy = mode !== 'play' || document.body.classList.contains('quizzing') || document.body.classList.contains('building') || document.body.classList.contains('in-home');
+    if (mouse.locked && busy) document.exitPointerLock && document.exitPointerLock();
+    lockTip.classList.toggle('on', !mouse.locked && !busy);
+  } else lockTip.classList.remove('on');
+  const wantHint = input.mode === 'kbm' ? 'kbm' : 'pad';
+  if (wantHint !== hintMode) { hintMode = wantHint; hintEl.innerHTML = wantHint === 'kbm' ? HINT_KBM : HINT_PAD; hintKb = null; }
   if (input.players.some((s) => s && s.mutePressed)) toggleMute();
   const any = input.players.some((s) => s && s.connected && (Math.hypot(s.move.x, s.move.y) > 0.2 || s.a || s.b || s.x || s.y));
   idleT = any ? 0 : idleT + dt;
   if (mode === 'play' && idleT > 25) { idleT = -40; showHint(8); }
   // on a Mac with no controllers, add the keyboard keys
-  const kb = input.padCount === 0;
+  const kb = input.padCount === 0 && input.mode !== 'kbm';
   if (kb !== hintKb) { hintKb = kb; const l = hintEl.querySelector('.kb-line'); if (kb && !l) hintEl.insertAdjacentHTML('beforeend', '<span class="kb-line">מקלדת: WASD · רווח · E · R · Q · Tab · M · N שקט</span>'); if (!kb && l) l.remove(); }
   // a character is talking: the subtitles own the bottom of the screen, and the legend waits
   const talking = !!document.querySelector('.say.on');
@@ -2055,5 +2081,5 @@ tick();
 window.__cam = cam;
 window.__setCinematic = (v) => { cinematic = v; };
 window.__dbg = { renderer, scene, camera, composer, THREE };
-window.__h = heightAt; window.__px = pathX; window.__shot = (z, back = 9, up = 3.2, look = 0) => { const x = pathX(z - back); Object.assign(window.__cam, { x, z: z - back, y: heightAt(x, z - back) + up, yaw: Math.PI + Math.atan2(pathX(z) - x, back) * -1 + look, pitch: -0.1 }); };
+window.__h = heightAt; window.__walk = walkable; window.__solids = solids; window.__px = pathX; window.__shot = (z, back = 9, up = 3.2, look = 0) => { const x = pathX(z - back); Object.assign(window.__cam, { x, z: z - back, y: heightAt(x, z - back) + up, yaw: Math.PI + Math.atan2(pathX(z) - x, back) * -1 + look, pitch: -0.1 }); };
 window.__climb = (k, i = 0) => { const c = climbs[i]; const a = c.face; k.holder.position.set(c.x + Math.sin(a) * (c.r + 0.5), c.base, c.z + Math.cos(a) * (c.r + 0.5)); k.fy = c.base; startClimb(k, { c, a }); return c; };
