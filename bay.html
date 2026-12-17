@@ -48,6 +48,18 @@
   body.in-home .hud-card, body.in-home .hud-goal, body.in-home .mmap, body.in-home #hint, body.in-home #mute, body.in-home .prompt, body.in-home .say, body.in-home .race-hud { display: none !important; }
   #stats { position: fixed; top: 1vh; left: 1vh; color: #fff; font: 1.4vh monospace; opacity: .6; z-index: 3; direction: ltr; display: none; }
   body.debug #stats { display: block; }
+
+  /* underwater: a soft blue-green veil, light from above and dancing light bands */
+  .uw { position: fixed; top: 0; bottom: 0; pointer-events: none; opacity: 0; transition: opacity .35s; z-index: 1;
+    background: radial-gradient(ellipse 120% 90% at 50% 0%, rgba(160,255,250,.22) 0%, rgba(40,170,185,.10) 45%, rgba(5,50,80,.42) 100%);
+    mix-blend-mode: normal; overflow: hidden; }
+  .uw::before { content: ''; position: absolute; inset: -20% -10% 30% -10%; opacity: .55;
+    background: repeating-linear-gradient(100deg, transparent 0 6vh, rgba(210,255,250,.18) 7vh 9vh, transparent 10vh 16vh);
+    filter: blur(1.2vh); transform-origin: top; animation: uwrays 9s ease-in-out infinite alternate;
+    -webkit-mask-image: linear-gradient(to bottom, #000 0%, transparent 100%); mask-image: linear-gradient(to bottom, #000 0%, transparent 100%); }
+  @keyframes uwrays { from { transform: translateX(-4vh) skewX(-6deg); } to { transform: translateX(4vh) skewX(6deg); } }
+  .uw.on { opacity: 1; }
+  .uw0 { right: 0; width: 50vw; } .uw1 { left: 0; width: 50vw; } .uw2 { left: 0; right: 0; }
 </style>
 </head>
 <body>

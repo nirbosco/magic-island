@@ -22,9 +22,10 @@ import { initWardrobe } from './wardrobe.js';
 import { initMenu } from './menu.js';
 import { initGameplay } from './gameplay.js';
 import { initVillage } from './village.js';
+import { initSea } from './sea.js';
 
 const solids = []; // {x,z,r} things the kids bump into
-let building = null, minimap = null, vehicles = null, wardrobe = null, menu = null, village = null;
+let building = null, minimap = null, vehicles = null, wardrobe = null, menu = null, village = null, sea = null;
 let playerCount = 2; // set on the home screen: a player past this number never joins by accident
 const climbs = []; // vine-covered rock pillars the kids can climb
 const barriers = []; // story gates: a segment { ax, az, bx, bz, w, locked() }
@@ -330,7 +331,7 @@ heightTex.minFilter = heightTex.magFilter = THREE.LinearFilter;
 heightTex.needsUpdate = true;
 
 const waterMat = new THREE.ShaderMaterial({
-  transparent: true, fog: true,
+  transparent: true, fog: true, side: THREE.DoubleSide,
   uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, {
     uTime: { value: 0 }, uSun: { value: SUN_DIR }, uSunCol: { value: SUN_COLOR }, uPano: { value: null }, uHeight: { value: null },
     uBox: { value: new THREE.Vector4(-W / 2, 40 - D / 2, W, D) }, uPanoRot: { value: PANO_ROT },
@@ -386,6 +387,15 @@ const waterMat = new THREE.ShaderMaterial({
       col = mix(col, vec3(0.97, 0.98, 0.96), foamWave * 0.75);
       float alpha = mix(0.25, 0.95, smoothstep(0.0, 2.5, depth));
       alpha = max(alpha, foamWave * 0.85);
+      // seen from below: the bright window overhead, a dim teal mirror at grazing angles, the sun as a shimmering disc
+      if (cameraPosition.y < vW.y) {
+        float up = clamp(-v.y, 0.0, 1.0);
+        float win = smoothstep(0.62, 0.9, up);
+        col = mix(vec3(0.05, 0.36, 0.44), vec3(0.72, 0.95, 0.96), win);
+        col += uSunCol * pow(max(dot(-v, uSun), 0.0), 60.0) * 1.6 * win;
+        col += vec3(0.25, 0.35, 0.3) * lace * win * 0.4;
+        alpha = mix(0.96, 0.75, win);
+      }
       col = clamp(col, 0.0, 20.0);
       gl_FragColor = vec4(col, alpha);
       #include <tonemapping_fragment>
@@ -1685,6 +1695,65 @@ function pushOut(p, r) {
   }
 }
 const JUMP_V = 5.0, GRAV = 13;
+// ---------- swimming and diving ----------
+const KID_H = { 'kid-gal': 1.38, 'kid-or': 1.28, 'kid-shai': 0.95 };
+function swimStep(k, s, p, dt, bm) {
+  const floorY = heightAt(p.x, p.z);
+  const deep = !!k.clips.swim && floorY < -0.75;
+  k.wasSwim = k.swim;
+  if (deep && (!k.airborne || k.fy < -0.15)) {
+    if (!k.swim) { k.swim = true; k.dive = 0; if (k.airborne && k.vy < -2) splash(p); k.airborne = false; k.vy = 0; }
+  } else if (!deep && k.swim) { k.swim = false; k.dive = 0; k.holder.rotation.x = 0; }
+  if (!k.swim) return;
+  k.crouch = false;
+  // the head bone tells us how high the head sits in the current pose, so the face is always just out of the water
+  k.headB = k.headB || k.holder.getObjectByName('Head');
+  if (k.headB) { const hy = k.headB.getWorldPosition(tmpV).y - k.holder.position.y; k.headRel = k.headRel === undefined ? hy : k.headRel + (hy - k.headRel) * Math.min(1, dt * 4); }
+  const headRel = k.headRel ?? (KID_H[k.name] || 1.3) * 0.85;
+  const wave = Math.sin(clockT * 1.6 + p.x * 0.3) * 0.05;
+  const surfaceY = 0.1 + wave - headRel;
+  // B: dive, A: up. Near the top you float back to the surface on your own
+  const vin = bm ? 0 : (s.b ? 1 : 0) - (s.a ? 1 : 0);
+  const maxDive = Math.max(0, surfaceY - floorY - 0.35);
+  if (s.bPressed && !k.dive) { k.dive = 0.05; play(k, 'swim', 0.2); bubbles(p, 6); input.rumble(k.player, 0.15, 60); }
+  k.dive = Math.max(0, Math.min(maxDive, (k.dive || 0) + vin * 2.4 * dt));
+  if (!vin && k.dive > 0 && k.dive < 0.8) k.dive = Math.max(0, k.dive - dt * 1.2);
+  if (k.dive > 0.3 && Math.random() < dt * 3) bubbles(k.headB ? k.headB.getWorldPosition(new THREE.Vector3()) : p.clone().setY(p.y + 1), 1);
+  const target = surfaceY - k.dive;
+  k.fy = k.fy === undefined ? target : k.fy + (target - k.fy) * Math.min(1, dt * 6);
+  k.lift = 0;
+}
+// a ring of foam and droplets when someone jumps into the water
+const splashes = [];
+const splashMat = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.8, depthWrite: false });
+function splash(p) {
+  const m = new THREE.Mesh(new THREE.RingGeometry(0.3, 0.55, 28).rotateX(-Math.PI / 2), splashMat.clone());
+  m.position.set(p.x, 0.06, p.z); scene.add(m); splashes.push({ m, t: 0 });
+  bubbles(p.clone().setY(-0.4), 10);
+}
+// little air bubbles that wobble up to the surface and pop
+const bubbleGeo = new THREE.SphereGeometry(0.045, 8, 6);
+const bubbleMat = new THREE.MeshStandardMaterial({ color: '#e8ffff', transparent: true, opacity: 0.55, roughness: 0.1, metalness: 0, emissive: '#7fe6ff', emissiveIntensity: 0.25 });
+const bubbleList = [];
+function bubbles(p, n) {
+  for (let i = 0; i < n; i++) {
+    if (bubbleList.length > 160) break;
+    const m = new THREE.Mesh(bubbleGeo, bubbleMat); m.scale.setScalar(0.6 + Math.random() * 1.2);
+    m.position.set(p.x + (Math.random() - 0.5) * 0.4, Math.min(-0.05, p.y + (Math.random() - 0.5) * 0.3), p.z + (Math.random() - 0.5) * 0.4);
+    scene.add(m); bubbleList.push({ m, v: 0.6 + Math.random() * 0.6, ph: Math.random() * 6 });
+  }
+}
+function updateWater(dt, t) {
+  for (let i = splashes.length - 1; i >= 0; i--) { const S = splashes[i]; S.t += dt; S.m.scale.setScalar(1 + S.t * 5); S.m.material.opacity = Math.max(0, 0.8 - S.t * 1.3); if (S.t > 0.7) { scene.remove(S.m); S.m.material.dispose(); splashes.splice(i, 1); } }
+  for (let i = bubbleList.length - 1; i >= 0; i--) { const B = bubbleList[i]; B.m.position.y += B.v * dt; B.m.position.x += Math.sin(t * 6 + B.ph) * dt * 0.2; if (B.m.position.y > -0.02) { scene.remove(B.m); bubbleList.splice(i, 1); } }
+  // a diving kid lies flat to swim, and stands up again near the surface
+  for (const k of kids) {
+    const want = k.swim && k.dive > 0.5 && k.speed > 0.6 ? 1.15 : 0;
+    k.swimPitch = (k.swimPitch || 0) + (want - (k.swimPitch || 0)) * Math.min(1, dt * 4);
+    if (k.swim || k.swimPitch > 0.01) { k.holder.rotation.order = 'YXZ'; k.holder.rotation.x = k.swimPitch; }
+  }
+}
+const tmpV = new THREE.Vector3();
 let frameNo = 0;
 function updatePlayers(dt) {
   input.update();
@@ -1715,7 +1784,7 @@ function updatePlayers(dt) {
     if (!bm && s.startPressed && !(game && game.busy(k)) && minimap) minimap.toggle();
     // switch to the next free kid (gal -> or -> shai), never one the other controller is playing
     if (!bm && (s.lbPressed || s.rbPressed) && !(game && game.busy(k))) { swaps.push({ k, dir: s.lbPressed ? -1 : 1 }); continue; }
-    if (game && game.busy(k)) { k.speed = 0; play(k, 'idle', 0.4); continue; }
+    if (game && game.busy(k)) { k.speed = 0; play(k, k.swim ? 'swimidle' : 'idle', 0.4); continue; }
     // desired movement relative to the camera
     let tx = 0, tz = 0;
     if (mag > 0.15) { tx = fwd.x * s.move.y + right.x * s.move.x; tz = fwd.z * s.move.y + right.z * s.move.x; const l = Math.hypot(tx, tz) || 1; tx /= l; tz /= l; }
@@ -1723,14 +1792,14 @@ function updatePlayers(dt) {
     if (k.climb) { climbUpdate(k, s, dt); continue; }
     if (k.zip && village) { village.zipUpdate(k, s, dt); continue; }
     // B: tap while running = roll or slide, hold = crouch and sneak
-    if (!bm && s.bPressed && !k.airborne && k.speed > 2.4 && k.action <= 0) {
+    if (!bm && s.bPressed && !k.airborne && !k.swim && k.speed > 2.4 && k.action <= 0) {
       k.dashT = P.dash === 'slide' ? 0.85 : 0.7; k.dashV = P.dash === 'slide' ? 6.5 : 5.6;
       k.action = clipLen(k, P.dash, 0.8) * 0.95; k.actionKey = P.dash; play(k, P.dash, 0.1); input.rumble(k.player, 0.3, 120);
     }
-    k.crouch = !bm && s.b && !k.airborne && k.dashT <= 0;
+    k.crouch = !bm && s.b && !k.airborne && k.dashT <= 0 && !k.swim;
     const running = s.source === 'pad' || s.source === 'kbm' ? mag > 0.8 : true;
     const skate = k.skates && !k.swim && !k.crouch;
-    const target = mag > 0.15 && k.action <= 0 ? (k.swim ? 1.9 * Math.max(0.5, mag) : k.crouch ? 1.1 * Math.max(0.6, mag) : skate ? P.run * 1.35 * Math.max(0.45, mag) : running ? P.run : P.walk * Math.max(0.5, mag)) : 0;
+    const target = mag > 0.15 && k.action <= 0 ? (k.swim ? (k.toddler ? 2.2 : (k.dive > 0.4 ? 3.6 : 3.0)) * Math.max(0.45, mag) : k.crouch ? 1.1 * Math.max(0.6, mag) : skate ? P.run * 1.35 * Math.max(0.45, mag) : running ? P.run : P.walk * Math.max(0.5, mag)) : 0;
     if (k.dashT > 0) { k.dashT -= dt; k.speed = k.dashV * Math.max(0.35, k.dashT / 0.8); }
     else k.speed += (target - k.speed) * Math.min(1, dt * (target > k.speed ? (skate ? P.accel * 0.45 : P.accel) : skate ? 1.1 : 9));
     if (mag > 0.15 && (k.action <= 0 || k.airborne)) {
@@ -1755,11 +1824,11 @@ function updatePlayers(dt) {
     // walk into the vines to start climbing
     if (!bm && mag > 0.3 && k.action <= 0 && k.clips.climbup && !k.swim) { const hit = climbFace(p, tx, tz); if (hit) { startClimb(k, hit); continue; } }
     // jump
-    // A: jump. A running jump is each kid's own (Gal leaps far, Or spins, Shai hops); Or can jump again in the air
+    // A: jump (not while swimming: in the water A swims up). A running jump is each kid's own (Gal leaps far, Or spins, Shai hops); Or can jump again in the air
     // forgiving jumps: a press shortly before landing still counts, and so does one just after running off an edge
     k.jumpBuf = s.aPressed ? 0.16 : Math.max(0, (k.jumpBuf || 0) - dt);
     k.coyote = k.airborne ? Math.max(0, (k.coyote || 0) - dt) : 0.12;
-    if (!bm && k.jumpBuf > 0 && (!k.airborne || (k.coyote > 0 && k.vy <= 0)) && k.dashT <= 0 && !k.swim) {
+    if (!bm && k.jumpBuf > 0 && (!k.airborne || (k.coyote > 0 && k.vy <= 0)) && k.dashT <= 0 && !k.swim && !k.wasSwim) {
       k.jumpBuf = 0; k.coyote = 0;
       const big = k.speed > 3.0;
       k.vy = P.jump * (big ? 1.1 : 1); k.airborne = true; k.airJumps = P.airJump ? 1 : 0;
@@ -1772,13 +1841,14 @@ function updatePlayers(dt) {
     // feet: terrain, or the top of blocks the kids built (they can climb onto their own houses)
     const g = groundAt(p.x, p.z, k.fy ?? p.y);
     if (k.fy === undefined) k.fy = g;
-    if (!k.airborne && g < k.fy - 0.25) { k.airborne = true; k.vy = 0; }
-    if (k.airborne) { k.vy -= GRAV * dt; k.fy += k.vy * dt; if (k.fy <= g) { k.fy = g; k.vy = 0; k.airborne = false; if (k.current) k.current.timeScale = 1; } }
-    else k.fy = g;
+    if (!k.swim) {
+      if (!k.airborne && g < k.fy - 0.25) { k.airborne = true; k.vy = 0; }
+      if (k.airborne) { k.vy -= GRAV * dt; k.fy += k.vy * dt; if (k.fy <= g) { k.fy = g; k.vy = 0; k.airborne = false; if (k.current) k.current.timeScale = 1; } }
+      else k.fy = g;
+    }
     k.lift = k.fy - g;
-    // deep water: swim, with the head above the waves
-    k.swim = !!k.clips.swim && !k.airborne && heightAt(p.x, p.z) < -0.75;
-    if (k.swim) { k.fy = -({ 'kid-gal': 1.38, 'kid-or': 1.28, 'kid-shai': 0.95 }[k.name] || 1.3) * 0.8; k.crouch = false; }
+    // deep water: swim with the head out of the water; B dives down, A swims back up
+    swimStep(k, s, p, dt, bm);
     if (k.ringMesh) k.ringMesh.visible = !k.swim && !k.climb;
     // one-shot gestures
     if (!bm && !k.airborne && k.action <= 0) {
@@ -1877,7 +1947,7 @@ function walkable(x0, z0, x1, z1, k) {
   const g0 = heightAt(x0, z0), g1 = heightAt(x1, z1);
   // walls of the buildings (a kid can still walk up their stairs, see groundAt)
   { const feet = k && k.fy !== undefined ? k.fy : Math.max(g0, floorAt(x0, z0, g0 + 0.2)); if (blockedAt(x1, z1, feet)) return false; }
-  if (g1 < -0.55 && !(k && k.clips && k.clips.swim && z1 > -46 && Math.abs(x1) < 66)) return false; // deep water, unless they can swim
+  if (g1 < -0.55 && !(k && k.clips && k.clips.swim && z1 > -78 && Math.abs(x1) < 66)) return false; // deep water, unless they can swim
   if (Math.abs(x1) > 72 || z1 > 168 || z1 < -40) return false;     // edge of the playable island
   const step = Math.hypot(x1 - x0, z1 - z0) || 0.001;
   if ((g1 - g0) / step > 0.85 && g1 > 3) return false;            // too steep to climb (cliffs, jungle hills)
@@ -1965,6 +2035,7 @@ function frameView(C, V, M, ps, lead, dt) {
   }
   let dist = Math.min(M.id === 'high' ? 30 : 14, (M.dist + (M.id === 'shared' ? spread * 0.6 : 0)) * V.zoom);
   if (driving && M.id !== 'high') dist = Math.max(dist, 8.5 * V.zoom);
+  if (ps.some((kk) => kk.swim && kk.dive > 0.6) && M.id !== 'high') dist = Math.min(dist, 5.5 * V.zoom);
   // don't let a palm trunk, lantern pole or statue stand between the camera and the kids: come in front of it
   if (M.id !== 'high') {
     const ux = Math.sin(V.yaw), uz = Math.cos(V.yaw);
@@ -1978,7 +2049,10 @@ function frameView(C, V, M, ps, lead, dt) {
   }
   const h = M.h * V.zoom + V.tilt * dist * 0.6 + (M.id === 'shared' ? dist * 0.3 - M.h * 0.0 : 0);
   const tx = c.x + Math.sin(V.yaw) * dist, tz = c.z + Math.cos(V.yaw) * dist;
-  const ty = Math.max(c.y + h, heightAt(tx, tz) + 0.9, 0.6);
+  let ty = Math.max(c.y + h, heightAt(tx, tz) + 0.9, 0.6);
+  // a diving kid: the camera dives too, staying under the surface and above the sand
+  const diver = ps.find((kk) => kk.swim && kk.dive > 0.6);
+  if (diver) ty = Math.min(-0.45, Math.max(c.y + 1.1 * V.zoom + V.tilt * 2, heightAt(tx, tz) + 0.6));
   const k = Math.min(1, dt * 4);
   C.x += (tx - C.x) * k; C.z += (tz - C.z) * k; C.y += (ty - C.y) * k;
   const look = new THREE.Vector3(c.x - C.x, c.y + M.look - C.y, c.z - C.z);
@@ -2014,7 +2088,7 @@ const game = initGameplay({
     buildSpot: { x: BUILD_ZONE.x, z: BUILD_ZONE.z, r: 9 },
     shrines: SHRINES,
     tabletArea: { x: 0, z: TEMPLE.z - 12, r0: 3, r1: 11 },
-    extraPois: [{ x: VILLAGE.x, z: VILLAGE.z, icon: '🏘️', size: 14 }, { x: 21, z: TEMPLE.z + 6, icon: '💦', size: 10 }, { x: -11, z: 129, icon: '💦', size: 10 }, { x: -17, z: TEMPLE.z + 2, icon: '🌳', size: 12 }],
+    extraPois: [{ x: 0, z: -62, icon: '🐠', size: 14 }, { x: VILLAGE.x, z: VILLAGE.z, icon: '🏘️', size: 14 }, { x: 21, z: TEMPLE.z + 6, icon: '💦', size: 10 }, { x: -11, z: 129, icon: '💦', size: 10 }, { x: -17, z: TEMPLE.z + 2, icon: '🌳', size: 12 }],
     onStep: (n, silent) => questVisuals(n, silent),
     onShrine: (i) => { shrineGlow[i].intensity = 6; },
   },
@@ -2045,6 +2119,9 @@ window.__veh = vehicles;
     nagaSpot: { x: nx, z: nz, y: heightAt(nx, nz) + 1.2, rot: rot + Math.PI },
   });
 }
+// the reef under the lagoon
+sea = initSea({ scene, gltf, heightAt, game, kids, isJoined: (i) => joined[i], uTime: causticUniforms.uTime });
+window.__sea = sea;
 wardrobe = initWardrobe({ scene, kids, gltf: new GLTFLoader() });
 menu = initMenu({
   kids, input, game, wardrobe, heightAt, shoreZ, play,
@@ -2147,6 +2224,15 @@ function updateHint(dt) {
 
 // split screen: each half is drawn straight to the canvas with its own camera (the glow and haze effects are skipped
 // while split, which also keeps the frame rate up), and its own sun shadow around its kid
+// ---------- underwater look ----------
+const airFog = scene.fog, seaFog = new THREE.FogExp2('#1f8a98', 0.045), airBg = scene.background, seaBg = new THREE.Color('#1a7484');
+const uwEls = [0, 1, 2].map((i) => { const d = document.createElement('div'); d.className = 'uw uw' + i; document.body.appendChild(d); return d; });
+function setUnder(cam) {
+  const under = cam.position.y < Math.sin(clockT * 1.6 + cam.position.x * 0.3) * 0.05 - 0.02;
+  scene.fog = under ? seaFog : airFog; scene.background = under ? seaBg : airBg;
+  if (window.__pano) window.__pano.visible = !under; if (window.__dome) window.__dome.visible = !under;
+  return under;
+}
 function renderSplit() {
   const W = innerWidth, H = innerHeight, hw = Math.floor(W / 2);
   renderer.setScissorTest(true);
@@ -2158,9 +2244,11 @@ function renderSplit() {
     sun.position.copy(SUN_DIR).multiplyScalar(200).add(new THREE.Vector3(V.cam.x, 0, V.cam.z - 30)); sun.target.position.set(V.cam.x, 0, V.cam.z - 30); sun.target.updateMatrixWorld();
     const x = i === 0 ? W - hw : 0;
     renderer.setViewport(x, 0, hw, H); renderer.setScissor(x, 0, hw, H);
+    uwEls[i].classList.toggle('on', setUnder(c));
     renderer.render(scene, c);
   }
   renderer.setScissorTest(false); renderer.setViewport(0, 0, W, H);
+  uwEls[2].classList.remove('on');
 }
 // a small marker at the edge of each player's view points to their partner when the partner is out of sight
 const buddyEls = [0, 1].map(() => { const d = document.createElement('div'); d.className = 'buddy'; document.body.appendChild(d); return d; });
@@ -2199,8 +2287,10 @@ function tick() {
   if (menu) menu.update(dt);
   if (wardrobe) wardrobe.update(dt, clockT);
   if (village) village.update(dt, clockT);
+  if (sea) sea.update(dt, clockT);
   updateHint(dt);
   game.update(dt, t);
+  updateWater(dt, clockT);
   clockT = t;
   for (const c of curtains) { const u = c.m.material.uniforms.uFade; u.value += ((c.open ? 0 : 1) - u.value) * Math.min(1, dt * 1.5); c.m.visible = u.value > 0.01; }
   if (templeLight) { const want = templeAwake ? 9 + Math.sin(t * 2) * 1.5 : 0.6; templeLight.intensity += (want - templeLight.intensity) * Math.min(1, dt * 1.2); templeBeam.material.opacity += ((templeAwake ? 0.16 : 0) - templeBeam.material.opacity) * Math.min(1, dt); }
@@ -2260,7 +2350,7 @@ function tick() {
     rays.uniforms.uStrength.value += (target - rays.uniforms.uStrength.value) * Math.min(1, dt * 3);
   }
   for (const k of skyLanterns) { k.position.y += k.userData.v * dt; k.position.x += Math.sin(t * 0.3 + k.userData.p) * dt * 0.4; if (k.position.y > 90) k.position.y = 4; k.rotation.y += dt * 0.3; }
-  if (split) renderSplit(); else composer.render();
+  if (split) renderSplit(); else { uwEls[0].classList.remove('on'); uwEls[1].classList.remove('on'); uwEls[2].classList.toggle('on', setUnder(camera)); composer.render(); }
   updateBuddies();
 
   // adaptive resolution keeps it smooth on the console
