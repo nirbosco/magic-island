@@ -75,7 +75,7 @@ export function initMenu(o) {
   const hasPad = () => (navigator.getGamepads ? Array.from(navigator.getGamepads()) : []).some(Boolean);
   const isXbox = /Xbox/i.test(navigator.userAgent);
   const S = { on: false, ctrl: isXbox ? 'pad' : saved.ctrl || (hasPad() ? 'pad' : 'kbm'), count: saved.count || 1, pick: saved.pick || ['gal', 'or'], focus: [1, 0], preview: [{}, {}], msg: ['', ''], rep: [0, 0] };
-  const ROWS = [['count', 'kid', 'head', 'hat', 'back', 'feet', 'pet', 'ctrl', 'sound', 'go'], ['kid', 'head', 'hat', 'back', 'feet', 'pet', 'go']];
+  const ROWS = [['count', 'kid', 'head', 'hat', 'back', 'pet', 'ctrl', 'sound', 'go'], ['kid', 'head', 'hat', 'back', 'pet', 'go']];
   const kidObj = (id) => kids.find((k) => k.name === `kid-${id}`);
   const shellsOf = (id) => (game.kidShells ? game.kidShells(id) : 0);
 
@@ -171,7 +171,7 @@ export function initMenu(o) {
     const cx = STAGE.x, cz = STAGE.z + 4.4, box = new THREE.Box3(), sz = new THREE.Vector3();
     const scene = kids[0].holder.parent; if (!scene) return;
     for (const o of scene.children) {
-      if (!o.visible || kids.some((k) => k.holder === o) || o.name === 'pet' || o.name === 'skate') continue;
+      if (!o.visible || kids.some((k) => k.holder === o) || o.name === 'pet') continue;
       const p = o.position; if (p.z < STAGE.z - 0.3 || p.z > cz + 1 || Math.abs(p.x - cx) > 3.2) continue;
       box.setFromObject(o); if (box.isEmpty()) continue; box.getSize(sz); if (Math.max(sz.x, sz.z) > 6) continue;
       o.visible = false; hidden.push(o);

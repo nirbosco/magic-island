@@ -20,10 +20,6 @@ export const SLOTS = [
     { id: 'bag', name: 'תיק טיולים', price: 0 },
     { id: 'wings', name: 'כנפי פרפר', price: 40 },
   ] },
-  { id: 'feet', name: 'ברגליים', items: [
-    { id: 'none', name: 'נעליים', price: 0 },
-    { id: 'skates', name: 'גלגלונים', price: 0 },
-  ] },
   { id: 'pet', name: 'חבר קטן', items: [
     { id: 'none', name: 'בלי', price: 0 },
     { id: 'turtle', name: 'צב תינוק', price: 20 },
@@ -54,7 +50,7 @@ const KEY = 'magic-bay-wardrobe';
 export function loadWardrobe() {
   let d = {}; try { d = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) { d = {}; }
   for (const k of ['gal', 'or', 'shai']) {
-    d[k] = { head: 'none', hat: 'none', face: 'none', back: 'none', feet: k === 'or' ? 'skates' : 'none', pet: 'none', owned: [], ...(d[k] || {}) };
+    d[k] = { head: 'none', hat: 'none', face: 'none', back: 'none', pet: 'none', owned: [], ...(d[k] || {}) };
     // an item that no longer exists falls back to nothing
     for (const s of SLOTS) if (!s.items.some((i) => i.id === d[k][s.id])) d[k][s.id] = 'none';
   }
@@ -109,7 +105,6 @@ export function initWardrobe({ scene, kids, gltf }) {
     const my = ++token; k.dressToken = my;
     const prev = worn.get(k); if (prev) { prev.parts.forEach((p) => p.parent && p.parent.remove(p)); if (prev.pet) scene.remove(prev.pet); worn.delete(k); }
     const B = bones(k); if (!B.head || !B.top) return;
-    setSkates(k, outfit.feet === 'skates');
     const want = SLOTS.map((s) => [s.id, outfit[s.id]]).filter(([sl, id]) => id && id !== 'none' && !(sl === 'hat' && outfit.head && outfit.head !== 'none')).map(([s, id]) => [s, FIT[`${s}:${id}`]]).filter(([, f]) => f);
     const srcs = await Promise.all(want.map(([, f]) => model(f.file)));
     if (k.dressToken !== my) return; // a newer outfit was picked while this one was loading
@@ -144,56 +139,7 @@ export function initWardrobe({ scene, kids, gltf }) {
     });
     worn.set(k, w);
   }
-  // ---------- roller skates: one on each foot, following the foot bones every frame ----------
-  const skates = new Map(); // kid -> { L, R, feet, toes, len, lift }
-  const up = new THREE.Vector3(0, 1, 0), fw = new THREE.Vector3(), rt = new THREE.Vector3(), m3 = new THREE.Matrix4();
-  async function setSkates(k, on) {
-    const prev = skates.get(k);
-    if (prev) { scene.remove(prev.L, prev.R); skates.delete(k); }
-    k.skates = false; const root0 = k.holder.children.find((c) => c !== k.ringMesh); if (root0) root0.position.y = 0;
-    if (!on) return;
-    const src = await model('w2-skate'); if (!src || !k.holder.parent) return;
-    if (skates.has(k)) return;
-    const root = k.holder.children.find((c) => c !== k.ringMesh) || k.holder;
-    const get = (n) => root.getObjectByName(n);
-    const feet = [get('LeftFoot'), get('RightFoot')], toes = [get('LeftToeBase'), get('RightToeBase')];
-    if (!feet[0] || !toes[0]) return;
-    k.holder.updateMatrixWorld(true);
-    const f = feet[1].getWorldPosition(new THREE.Vector3()), t0 = toes[1].getWorldPosition(new THREE.Vector3());
-    const footLen = Math.max(0.08, f.distanceTo(t0) * 2.1);
-    const make = () => {
-      const inner = src.clone(true); const pivot = new THREE.Group(); pivot.add(inner);
-      // the model is built long along X with the toe toward -X: turn it so the toe points along +Z
-      inner.rotation.y = Math.PI / 2;
-      const b = new THREE.Box3().setFromObject(pivot), d = b.getSize(new THREE.Vector3());
-      inner.scale.setScalar((footLen * 1.45) / Math.max(d.x, d.z));
-      const b2 = new THREE.Box3().setFromObject(pivot), c = b2.getCenter(new THREE.Vector3());
-      inner.position.set(-c.x, -b2.min.y, -c.z);
-      pivot.userData.h = b2.max.y - b2.min.y;
-      pivot.name = 'skate'; scene.add(pivot); return pivot;
-    };
-    const S = { L: make(), R: make(), feet, toes, lift: 0 };
-    S.lift = S.L.userData.h * 0.22; // the wheels raise the kid a little
-    skates.set(k, S); k.skates = true;
-    if (root !== k.holder) root.position.y = S.lift;
-  }
-  function placeSkates() {
-    for (const [k, S] of skates) {
-      if (!k.holder.parent) continue;
-      const vis = k.holder.visible !== false && !k.swim && !k.vehicle;
-      [S.L, S.R].forEach((sk, i) => {
-        sk.visible = vis; if (!vis) return;
-        const f = S.feet[i].getWorldPosition(new THREE.Vector3()), t = S.toes[i].getWorldPosition(new THREE.Vector3());
-        fw.subVectors(t, f); fw.y *= 0.6; if (fw.lengthSq() < 1e-6) fw.set(Math.sin(k.heading), 0, Math.cos(k.heading)); fw.normalize();
-        rt.crossVectors(up, fw).normalize(); const u2 = new THREE.Vector3().crossVectors(fw, rt).normalize();
-        m3.makeBasis(rt, u2, fw); sk.quaternion.setFromRotationMatrix(m3);
-        // the boot sits under the foot: from the ankle down to just below the toes
-        sk.position.set((f.x + t.x) / 2 + fw.x * 0.035, Math.min(f.y, t.y) - S.lift * 1.15, (f.z + t.z) / 2 + fw.z * 0.035);
-      });
-    }
-  }
   function update(dt, t) {
-    placeSkates();
     for (const [k, w] of worn) {
       if (!w.pet) continue;
       // the pet floats beside the kid's head and drifts after them, always turned the way it's going

@@ -1039,10 +1039,10 @@ const CLIMB_KEYS = [['climbing_up', 'climbup'], ['climb_up', 'climbup'], ['climb
 const CLIMB_SPEED = { 'kid-gal': 1.25, 'kid-or': 1.55, 'kid-shai': 0.85 };
 const PERSONA = {
   'kid-gal':  { run: 4.9, walk: 1.8, jump: 5.5, accel: 7, turn: 10, walkClip: 'walk', idleFlair: 'victory', trick: 'backflip', runJump: 'leap', dash: 'slide', airJump: false },
-  'kid-or':   { run: 4.4, walk: 1.7, jump: 5.0, accel: 10, turn: 14, walkClip: 'stylish', idleFlair: 'dance', trick: 'handstand', runJump: 'spin', dash: 'roll', airJump: true },
+  'kid-or':   { run: 4.4, walk: 1.7, jump: 5.0, accel: 10, turn: 14, walkClip: 'stylish', idleFlair: 'dance', trick: 'cartwheel', runJump: 'spin', dash: 'roll', airJump: true },
   'kid-shai': { run: 3.0, walk: 1.2, jump: 4.0, accel: 5, turn: 9, walkClip: 'unsteady', idleFlair: 'sway', trick: 'happyjump', runJump: 'hop', dash: 'roll', airJump: false },
 };
-const ONE_SHOTS = new Set(['jump', 'wave', 'cheer', 'roll', 'hammer', 'pickup', 'leap', 'backflip', 'slide', 'victory', 'spin', 'handstand', 'hop', 'happyjump']);
+const ONE_SHOTS = new Set(['jump', 'wave', 'cheer', 'roll', 'hammer', 'pickup', 'leap', 'backflip', 'slide', 'victory', 'spin', 'handstand', 'cartwheel', 'hop', 'happyjump']);
 const RING_COLORS = ['#3d8bff', '#ff5fa2'];
 // a controller only counts as a player once someone actually presses something on it
 const joined = [false, false];
@@ -1120,7 +1120,8 @@ function kid(name, { x, z, rot, mode, path, player = -1 }) {
       const key = n.includes('sit') ? 'sit' : n.includes('hang') ? 'ropehang' : n.includes('rope') ? 'ropeclimb' : null;
       if (!key) return; pin(c, key === 'sit'); clips[key] = mixer.clipAction(c);
     }), undefined, () => {});
-    gltf.load(`assets/models/${name}-skate.glb`, (g5) => { const c = g5.animations[0]; if (!c) return; pin(c, true); clips.skate = mixer.clipAction(c); }, undefined, () => {});
+    // Or's own trick: a real cartwheel (hands on the ground, legs over the top)
+    if (name === 'kid-or') gltf.load(`assets/models/${name}-cartwheel.glb`, (g5) => { const c = g5.animations[0]; if (!c) return; pin(c, true); clips.cartwheel = mixer.clipAction(c); }, undefined, () => {});
   }, undefined, () => console.warn('kid model missing', name));
 }
 function refreshRing(k) {
@@ -1129,7 +1130,7 @@ function refreshRing(k) {
 }
 function clipLen(k, key, fallback) { const a = k.clips[key]; return a ? a.getClip().duration : fallback; }
 function play(k, key, fade = 0.3) {
-  const a = k.clips[key] || k.clips[{ stylish: 'walk', unsteady: 'walk', crouch: 'walk', leap: 'jump', spin: 'jump', hop: 'jump', happyjump: 'jump', backflip: 'jump', handstand: 'cheer', victory: 'cheer', dance: 'cheer', sway: 'idle', roll: 'jump', slide: 'run' }[key]] || k.clips.idle;
+  const a = k.clips[key] || k.clips[{ stylish: 'walk', unsteady: 'walk', crouch: 'walk', leap: 'jump', spin: 'jump', hop: 'jump', happyjump: 'jump', cartwheel: 'handstand', backflip: 'jump', handstand: 'cheer', victory: 'cheer', dance: 'cheer', sway: 'idle', roll: 'jump', slide: 'run' }[key]] || k.clips.idle;
   if (!a || k.current === a) return;
   const once = k.player >= 0 && ONE_SHOTS.has(key);
   a.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, once ? 1 : Infinity); a.clampWhenFinished = once;
@@ -1798,7 +1799,7 @@ function updatePlayers(dt) {
     }
     k.crouch = !bm && s.b && !k.airborne && k.dashT <= 0 && !k.swim;
     const running = s.source === 'pad' || s.source === 'kbm' ? mag > 0.8 : true;
-    const skate = k.skates && !k.swim && !k.crouch;
+    const skate = false;
     const target = mag > 0.15 && k.action <= 0 ? (k.swim ? (k.toddler ? 2.2 : (k.dive > 0.4 ? 3.6 : 3.0)) * Math.max(0.45, mag) : k.crouch ? 1.1 * Math.max(0.6, mag) : skate ? P.run * 1.35 * Math.max(0.45, mag) : running ? P.run : P.walk * Math.max(0.5, mag)) : 0;
     if (k.dashT > 0) { k.dashT -= dt; k.speed = k.dashV * Math.max(0.35, k.dashT / 0.8); }
     else k.speed += (target - k.speed) * Math.min(1, dt * (target > k.speed ? (skate ? P.accel * 0.45 : P.accel) : skate ? 1.1 : 9));
@@ -1869,7 +1870,6 @@ function updatePlayers(dt) {
     if (!k.airborne && k.action <= 0) {
       if (k.swim) { k.idleT = 0; play(k, k.speed > 0.3 ? 'swim' : 'swimidle', 0.3); }
       else if (k.crouch) { k.idleT = 0; const cr = (k.toddler || nearDuck(p)) && k.clips.crawl && k.speed > 0.2 ? 'crawl' : 'crouch'; play(k, cr, 0.2); k.current.timeScale = k.speed > 0.2 ? 1 : 0.0001; }
-      else if (k.skates && k.clips.skate && k.speed > 0.4) { k.idleT = 0; play(k, 'skate', 0.3); k.current.timeScale = mag > 0.15 ? Math.min(1.5, Math.max(0.7, k.speed / 4.5)) : 0.0001; }
       else if (k.speed > 2.6) { k.idleT = 0; play(k, 'run', 0.25); k.current.timeScale = Math.max(0.8, k.speed / P.run); }
       else if (k.speed > 0.25) { k.idleT = 0; play(k, P.walkClip, 0.25); k.current.timeScale = Math.min(1.4, Math.max(0.7, k.speed / 1.4)); }
       else {
