@@ -163,10 +163,10 @@ export function initWardrobe({ scene, kids, gltf }) {
     const footLen = Math.max(0.08, f.distanceTo(t0) * 2.1);
     const make = () => {
       const inner = src.clone(true); const pivot = new THREE.Group(); pivot.add(inner);
-      // the model is built long along X with the toe toward +X: turn it so the toe points along +Z
-      inner.rotation.y = -Math.PI / 2;
+      // the model is built long along X with the toe toward -X: turn it so the toe points along +Z
+      inner.rotation.y = Math.PI / 2;
       const b = new THREE.Box3().setFromObject(pivot), d = b.getSize(new THREE.Vector3());
-      inner.scale.setScalar((footLen * 1.25) / Math.max(d.x, d.z));
+      inner.scale.setScalar((footLen * 1.45) / Math.max(d.x, d.z));
       const b2 = new THREE.Box3().setFromObject(pivot), c = b2.getCenter(new THREE.Vector3());
       inner.position.set(-c.x, -b2.min.y, -c.z);
       pivot.userData.h = b2.max.y - b2.min.y;
@@ -188,7 +188,7 @@ export function initWardrobe({ scene, kids, gltf }) {
         rt.crossVectors(up, fw).normalize(); const u2 = new THREE.Vector3().crossVectors(fw, rt).normalize();
         m3.makeBasis(rt, u2, fw); sk.quaternion.setFromRotationMatrix(m3);
         // the boot sits under the foot: from the ankle down to just below the toes
-        sk.position.set((f.x + t.x) / 2 - fw.x * 0.02, Math.min(f.y, t.y) - S.lift * 1.15, (f.z + t.z) / 2 - fw.z * 0.02);
+        sk.position.set((f.x + t.x) / 2 + fw.x * 0.035, Math.min(f.y, t.y) - S.lift * 1.15, (f.z + t.z) / 2 + fw.z * 0.035);
       });
     }
   }
