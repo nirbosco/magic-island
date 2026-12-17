@@ -4,7 +4,7 @@
 const KEY_LAYOUTS = [
   { up: 'KeyW', down: 'KeyS', left: 'KeyA', right: 'KeyD', a: 'Space', b: 'KeyQ', x: 'KeyE', y: 'KeyR', start: 'Escape', start2: 'KeyM', lb: 'Tab', rb: 'KeyT', lt: 'KeyZ', rt: 'KeyX', view: 'KeyV',
     ans: ['Digit1', 'Digit2', 'Digit3', 'Digit4'] },
-  { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', a: 'Enter', b: 'ShiftRight', x: 'Slash', y: 'Period', start: 'Escape', lb: 'Backspace', view: 'Backslash',
+  { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', a: 'Enter', b: 'ShiftRight', x: 'Slash', y: 'Period', start: 'Backquote', lb: 'Backspace', view: 'Backslash',
     ans: ['Numpad1', 'Numpad2', 'Numpad3', 'Numpad4'] },
 ];
 
@@ -16,7 +16,7 @@ window.addEventListener('keydown', (e) => {
 window.addEventListener('keyup', (e) => keys.delete(e.code));
 window.addEventListener('blur', () => keys.clear());
 
-const BTN = ['a', 'b', 'x', 'y', 'start', 'up', 'down', 'left', 'right', 'lt', 'rt', 'lb', 'rb', 'view'];
+const BTN = ['a', 'b', 'x', 'y', 'start', 'up', 'down', 'left', 'right', 'lt', 'rt', 'lb', 'rb', 'view', 'mute'];
 
 function emptyState() {
   const s = { move: { x: 0, y: 0 }, gas: 0, brake: 0, connected: false, source: null };
@@ -46,7 +46,7 @@ export class Input {
         s.move.y = -dz(ax[1] || 0);
         const b = (n) => !!(pad.buttons[n] && pad.buttons[n].pressed);
         const v = (n) => (pad.buttons[n] ? pad.buttons[n].value : 0);
-        s.a = b(0); s.b = b(1); s.x = b(2); s.y = b(3); s.start = b(9); s.view = b(8);
+        s.a = b(0); s.b = b(1); s.x = b(2); s.y = b(3); s.start = b(9); s.view = b(8); s.mute = b(11);
         s.up = b(12); s.down = b(13); s.left = b(14); s.right = b(15);
         s.lt = v(6) > 0.3; s.rt = v(7) > 0.3; s.lb = b(4); s.rb = b(5);
         s.gas = Math.max(v(7), s.a ? 1 : 0);
@@ -60,7 +60,7 @@ export class Input {
         s.up = k(L.up); s.down = k(L.down); s.left = k(L.left); s.right = k(L.right);
         s.move.x = (s.right ? 1 : 0) - (s.left ? 1 : 0);
         s.move.y = (s.up ? 1 : 0) - (s.down ? 1 : 0);
-        s.a = k(L.a); s.b = k(L.b); s.x = k(L.x); s.y = k(L.y); s.start = k(L.start) || (L.start2 && k(L.start2)); s.lb = k(L.lb); s.rb = !!(L.rb && k(L.rb)); s.lt = !!(L.lt && k(L.lt)); s.rt = !!(L.rt && k(L.rt)); s.view = k(L.view);
+        s.a = k(L.a); s.b = k(L.b); s.x = k(L.x); s.y = k(L.y); s.start = k(L.start) || (L.start2 && k(L.start2)); s.lb = k(L.lb); s.mute = k('KeyN'); s.rb = !!(L.rb && k(L.rb)); s.lt = !!(L.lt && k(L.lt)); s.rt = !!(L.rt && k(L.rt)); s.view = k(L.view);
         // number keys act as answer buttons a/b/x/y
         if (k(L.ans[0])) s.a = true; if (k(L.ans[1])) s.b = true; if (k(L.ans[2])) s.x = true; if (k(L.ans[3])) s.y = true;
         s.gas = s.up ? 1 : 0; s.brake = s.down ? 1 : 0;

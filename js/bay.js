@@ -1001,6 +1001,7 @@ const ONE_SHOTS = new Set(['jump', 'wave', 'cheer', 'roll', 'hammer', 'pickup', 
 const RING_COLORS = ['#3d8bff', '#ff5fa2'];
 // a controller only counts as a player once someone actually presses something on it
 const joined = [false, false];
+const idleFor = [0, 0, 0];
 let lastActive = 0;
 function kid(name, { x, z, rot, mode, path, player = -1 }) {
   gltf.load(`assets/models/${name}-anim.glb`, (g) => {
@@ -1619,9 +1620,13 @@ function updatePlayers(dt) {
     if (!s || !s.connected) continue;
     const mag = Math.min(1, Math.hypot(s.move.x, s.move.y));
     const touched = mag > 0.2 || s.aPressed || s.bPressed || s.xPressed || s.yPressed || s.lbPressed || s.rbPressed || s.startPressed;
+    const deliberate = mag > 0.55 || s.aPressed || s.xPressed || s.yPressed;
+    idleFor[k.player] = touched ? 0 : (idleFor[k.player] || 0) + dt;
     if (mode === 'cinematic' && touched) mode = 'play';
     if (mode !== 'play') continue;
-    if (touched && !joined[k.player]) { showHint(12); joined[k.player] = true; kids.forEach(refreshRing); game && game.swapped(); }
+    // a player who hasn't touched anything for 40s while the other one plays steps back, and their kid follows along again
+    if (joined[k.player] && idleFor[k.player] > 40 && joined.some((j, i) => j && i !== k.player && (idleFor[i] || 0) < 5)) { joined[k.player] = false; kids.forEach(refreshRing); game && game.swapped(); }
+    if (deliberate && !joined[k.player]) { showHint(12); joined[k.player] = true; kids.forEach(refreshRing); game && game.swapped(); }
     if (!joined[k.player]) { companion(k, dt); continue; }
     if (touched) lastActive = k.player;
     // build mode takes over the buttons (A place, B remove, LB/RB block type, X leave)
@@ -1659,10 +1664,7 @@ function updatePlayers(dt) {
       // stay on the island: no deep water, no climbing the cliffs
       const gh = heightAt(nx, nz);
       // stay close to the other player so both always fit on screen
-      const other = kids.find((o) => o.player >= 0 && o !== k && joined[o.player]);
-      const tooFar = other && Math.hypot(nx - other.holder.position.x, nz - other.holder.position.z) > 12 &&
-        Math.hypot(nx - other.holder.position.x, nz - other.holder.position.z) > Math.hypot(p.x - other.holder.position.x, p.z - other.holder.position.z);
-      if (walkable(p.x, p.z, nx, nz, k) && !tooFar) { p.x = nx; p.z = nz; } else { k.speed *= 0.3; k.dashT = 0; }
+      if (walkable(p.x, p.z, nx, nz, k)) { p.x = nx; p.z = nz; } else { k.speed *= 0.3; k.dashT = 0; }
     }
     pushOut(p, 0.35);
     // walk into the vines to start climbing
@@ -1723,8 +1725,9 @@ function updatePlayers(dt) {
     let idx = order.indexOf(k);
     for (let step = 1; step < order.length; step++) {
       const cand = order[(idx + dir * step + order.length * 3) % order.length];
-      if (cand.player < 0 || !joined[cand.player]) {
+      {
         if (building && building.active(k.player)) building.exit(k.player);
+        if (cand.player >= 0 && building && building.active(cand.player)) building.exit(cand.player);
         const prev = cand.player; cand.player = k.player; k.player = prev;
         k.mode = 'idle'; k.speed = 0; k.action = 0; k.airborne = false; k.lift = 0; k.fy = undefined; play(k, 'idle', 0.3);
         cand.mode = 'idle'; cand.heading = cand.holder.rotation.y; cand.speed = 0; cand.action = 1.0; play(cand, 'wave', 0.2);
@@ -1899,13 +1902,26 @@ if (/[?&]debug/.test(location.search)) document.body.classList.add('debug');
 const hintEl = document.getElementById('hint');
 let hintT = 0, idleT = 0, hintKb = false;
 function showHint(sec = 10) { hintT = sec; hintEl.classList.add('on'); }
+// mute: the corner button, N on the keyboard, or clicking the right stick (R3)
+const muteBtn = document.getElementById('mute');
+function applyMute() {
+  const m = localStorage.getItem('magic-bay-muted') === '1';
+  muteBtn.textContent = m ? '🔇' : '🔊'; muteBtn.setAttribute('aria-label', m ? 'להחזיר את הקול' : 'השתקה');
+  document.querySelectorAll('audio').forEach((a) => { a.muted = m; });
+  if (m && 'speechSynthesis' in window) speechSynthesis.cancel();
+  game && game.setMuted && game.setMuted(m);
+}
+function toggleMute() { localStorage.setItem('magic-bay-muted', localStorage.getItem('magic-bay-muted') === '1' ? '0' : '1'); applyMute(); }
+muteBtn.addEventListener('click', (e) => { e.stopPropagation(); toggleMute(); muteBtn.blur(); });
+applyMute();
 function updateHint(dt) {
+  if (input.players.some((s) => s && s.mutePressed)) toggleMute();
   const any = input.players.some((s) => s && s.connected && (Math.hypot(s.move.x, s.move.y) > 0.2 || s.a || s.b || s.x || s.y));
   idleT = any ? 0 : idleT + dt;
   if (mode === 'play' && idleT > 25) { idleT = -40; showHint(8); }
   // on a Mac with no controllers, add the keyboard keys
   const kb = input.padCount === 0;
-  if (kb !== hintKb) { hintKb = kb; const l = hintEl.querySelector('.kb-line'); if (kb && !l) hintEl.insertAdjacentHTML('beforeend', '<span class="kb-line">מקלדת: WASD · רווח · E · R · Q · Tab · M</span>'); if (!kb && l) l.remove(); }
+  if (kb !== hintKb) { hintKb = kb; const l = hintEl.querySelector('.kb-line'); if (kb && !l) hintEl.insertAdjacentHTML('beforeend', '<span class="kb-line">מקלדת: WASD · רווח · E · R · Q · Tab · M · N שקט</span>'); if (!kb && l) l.remove(); }
   // a character is talking: the subtitles own the bottom of the screen, and the legend waits
   const talking = !!document.querySelector('.say.on');
   hintEl.classList.toggle('hush', talking);

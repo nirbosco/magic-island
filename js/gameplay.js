@@ -47,7 +47,10 @@ const LINES = {
 
 // ---------------- sound (tiny synth, no files) ----------------
 let actx = null;
+// one switch silences everything: effects, character voices and read-aloud prompts. It's remembered between visits.
+export const isMuted = () => localStorage.getItem('magic-bay-muted') === '1';
 function tone(freq, dur = 0.15, type = 'sine', gain = 0.12, when = 0) {
+  if (isMuted()) return;
   try {
     actx = actx || new (window.AudioContext || window.webkitAudioContext)();
     const t = actx.currentTime + when;
@@ -199,7 +202,7 @@ export function initGameplay({ scene, camera, kids, input, heightAt, shoreZ, lan
     sayEl.innerHTML = `<i>${sp.icon}</i><div><b>${sp.name}</b>${text}</div>`; sayEl.classList.add('on');
     let done = false; const finish = () => { if (done) return; done = true; setTimeout(nextSay, 350); };
     try {
-      sayAudio = new Audio(`assets/voice/${key}.mp3`); sayAudio.volume = 0.95;
+      sayAudio = new Audio(`assets/voice/${key}.mp3`); sayAudio.volume = 0.95; sayAudio.muted = isMuted();
       sayAudio.onended = finish; sayAudio.onerror = () => setTimeout(finish, 2600 + text.length * 45);
       const pr = sayAudio.play(); if (pr && pr.catch) pr.catch(() => setTimeout(finish, 2600 + text.length * 45));
     } catch (e) { setTimeout(finish, 2600 + text.length * 45); }
@@ -319,7 +322,7 @@ export function initGameplay({ scene, camera, kids, input, heightAt, shoreZ, lan
     z.topic = topic; z.q = z.ks.learner.next(topic); z.lock = 0.35;
     render(p);
     // read the question aloud for the little one (and for anything marked speakable)
-    if (z.q.speak && 'speechSynthesis' in window) {
+    if (z.q.speak && 'speechSynthesis' in window && !isMuted()) {
       try {
         const u = new SpeechSynthesisUtterance(z.q.speak); u.lang = 'he-IL'; u.rate = 0.9; u.pitch = 1.15;
         const v = speechSynthesis.getVoices().find((vv) => vv.lang && vv.lang.startsWith('he')); if (v) u.voice = v;
@@ -407,7 +410,7 @@ export function initGameplay({ scene, camera, kids, input, heightAt, shoreZ, lan
     R.q = raceQuestion(R.ks.kid, lvl); R.missed = false;
     const prompt = R.ks.kid === 'shai' ? `${R.q.prompt}` : `${R.q.prompt} = ?`;
     R.el.innerHTML = `<span class="p">${prompt}</span><small>${R.ks.kid === 'shai' ? 'כמה כוכבים? תפסי את המדוזה!' : 'תפסו את המדוזה עם התשובה'}</small><div class="dots">${Array.from({ length: GOAL }, (_, i) => `<i class="${i < R.score ? 'ok' : ''}"></i>`).join('')}</div>`;
-    if (R.ks.kid === 'shai' && 'speechSynthesis' in window) { try { const u = new SpeechSynthesisUtterance('כמה כוכבים?'); u.lang = 'he-IL'; speechSynthesis.speak(u); } catch (e) { /* no speech */ } }
+    if (R.ks.kid === 'shai' && 'speechSynthesis' in window && !isMuted()) { try { const u = new SpeechSynthesisUtterance('כמה כוכבים?'); u.lang = 'he-IL'; speechSynthesis.speak(u); } catch (e) { /* no speech */ } }
   }
   function answersInPlay() { return JG.racers.filter((r) => r.score < GOAL).map((r) => r.q.answer); }
   function distractor(ans) {
@@ -598,7 +601,7 @@ export function initGameplay({ scene, camera, kids, input, heightAt, shoreZ, lan
   function lhNewWord(R) {
     const lvl = R.ks.learner.levels[R.ks.kid === 'gal' ? 'english' : 'reading'] || 2;
     R.w = letterWord(R.ks.kid, lvl, R.used); R.used.push(R.w.word); R.idx = 0; lhRender(R);
-    if (R.w.speak && 'speechSynthesis' in window) { try { const u = new SpeechSynthesisUtterance(R.w.speak); u.lang = 'he-IL'; u.rate = 0.9; speechSynthesis.speak(u); } catch (e) { /* no speech */ } }
+    if (R.w.speak && 'speechSynthesis' in window && !isMuted()) { try { const u = new SpeechSynthesisUtterance(R.w.speak); u.lang = 'he-IL'; u.rate = 0.9; speechSynthesis.speak(u); } catch (e) { /* no speech */ } }
   }
   function startLetters() {
     if (LH.active || !quest) return;
@@ -712,6 +715,7 @@ export function initGameplay({ scene, camera, kids, input, heightAt, shoreZ, lan
     debugNextTablet(i = 0) { const R = LH.racers[i]; if (!R || R.done) return null; const T = LH.tabs.find((q) => q.cool <= 0 && q.glyph === R.w.letters[R.idx]); return T ? { x: T.home.x, z: T.home.z, g: T.glyph } : null; },
     shrineDone: (i) => Q.shrines.includes(i),
     setBuilding(b) { building = b; },
+    setMuted(m) { if (sayAudio) sayAudio.muted = m; },
     shells: (i) => { const p = players[i]; return p && p.ks ? p.ks.shells : 0; },
     spend(i, n) { const p = players[i]; if (!p || !p.ks) return; p.ks.shells = Math.max(0, p.ks.shells - n); updateCards(); persist(); },
     toast: (h, ms) => showToast(h, ms),
