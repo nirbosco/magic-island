@@ -1,10 +1,16 @@
 <!DOCTYPE html>
 <html lang="he" dir="rtl">
-<head>
-<meta name="robots" content="noindex, nofollow">
+<head><meta name="robots" content="noindex,nofollow">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>האי הקסום</title>
+<script>
+  // Edge on Xbox turns the controller into a mouse cursor and keyboard by default: the stick drags a hidden cursor,
+  // A clicks whatever is under it and B goes "back". The game reads the controller itself, so switch that off.
+  try { if ('gamepadInputEmulation' in navigator) navigator.gamepadInputEmulation = 'gamepad'; } catch (e) {}
+  // B must never leave the page
+  history.pushState(null, '', location.href); addEventListener('popstate', function () { history.pushState(null, '', location.href); });
+</script>
 <link rel="stylesheet" href="assets/fonts/fonts.css">
 <style>
   html, body { margin: 0; height: 100%; background: #0b1a2a; overflow: hidden; font-family: "Rubik", "Segoe UI", Arial, sans-serif; }
@@ -22,6 +28,14 @@
   #hint span { display: inline-flex; align-items: center; gap: .8vh; }
   #hint b { display: inline-grid; place-items: center; min-width: 3.8vh; height: 3.8vh; padding: 0 .6vh; border-radius: 1.9vh; color: #fff; font-size: 2.2vh; box-sizing: border-box; }
   #hint b.k { background: rgba(255,255,255,.22); min-width: auto; padding: 0 1vh; font-size: 1.9vh; }
+  .buddy { position: fixed; z-index: 6; transform: translate(-50%, -50%); display: none; align-items: center; gap: .7vh; pointer-events: none; direction: rtl; }
+  .buddy.on { display: flex; }
+  .buddy img { width: 5.4vh; height: 5.4vh; border-radius: 50%; object-fit: cover; box-shadow: 0 0 0 .45vh var(--c), 0 .6vh 1.6vh rgba(0,0,0,.45); }
+  .buddy span { font: 700 2.1vh Rubik, Arial, sans-serif; color: #fff; background: rgba(20,10,30,.62); padding: .35vh 1.1vh; border-radius: 2vh; }
+  .buddy i { position: absolute; left: 2.7vh; top: 50%; width: 0; height: 0; transform: rotate(var(--a)) translateX(4.2vh); }
+  .buddy i::after { content: ''; position: absolute; left: -1.1vh; top: -1.3vh; border: 1.3vh solid transparent; border-left: 2vh solid var(--c); filter: drop-shadow(0 .2vh .4vh rgba(0,0,0,.5)); }
+  body.split::after { content: ''; position: fixed; top: 0; bottom: 0; left: 50%; width: .7vh; transform: translateX(-50%); z-index: 5; pointer-events: none;
+    background: linear-gradient(180deg, #fff6c2, #ffd23f 50%, #fff6c2); box-shadow: 0 0 2.4vh rgba(30,10,40,.6); }
   .locktip { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%) scale(.9); z-index: 6; pointer-events: none; opacity: 0; transition: opacity .25s, transform .25s; padding: 2vh 3.4vh; border-radius: 3vh; background: rgba(30,12,50,.72); backdrop-filter: blur(8px); color: #fff; font: 700 3vh Fredoka, Rubik, Arial, sans-serif; text-align: center; direction: rtl; }
   .locktip small { display: block; margin-top: .6vh; font: 500 2vh Rubik, Arial, sans-serif; opacity: .8; }
   .locktip.on { opacity: 1; transform: translate(-50%, -50%) scale(1); }

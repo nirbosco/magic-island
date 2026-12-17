@@ -164,7 +164,7 @@ function css() {
   document.head.appendChild(s);
 }
 
-export function initGameplay({ scene, camera, kids, input, heightAt, shoreZ, lanterns, jellies = [], isActive = () => true, turtleSpot, elephantSpot, onCheer, onParty, quest = null }) {
+export function initGameplay({ scene, camera, kids, input, heightAt, shoreZ, lanterns, jellies = [], isActive = () => true, screenOf = null, turtleSpot, elephantSpot, onCheer, onParty, quest = null }) {
   css();
   const save = JSON.parse(localStorage.getItem(SAVE_KEY) || '{}');
   // per-kid progress: shells and an adaptive learner (Shai gets toddler challenges)
@@ -378,7 +378,8 @@ export function initGameplay({ scene, camera, kids, input, heightAt, shoreZ, lan
         if (quest && Q.step === 0 && lanterns.filter((l) => l.lit).length >= GATE_NEED) setTimeout(() => { setStep(1); say('e_gate'); sfx.light(); showToast("🌴 שער הג'ונגל נפתח!<small>לכו בשביל אל המקדש</small>", 3600); }, 900);
       } else {
         z.ks.shells += 3; updateCards(); bump(p);
-        showToast(z.st.kind === 'turtle' ? '🐢 הצב מודה לך! +3 צדפים' : '🐘 הפיל שמח! +3 צדפים');
+        showToast(z.st.thanks || (z.st.kind === 'turtle' ? '🐢 הצב מודה לך! +3 צדפים' : '🐘 הפיל שמח! +3 צדפים'));
+        z.st.onDone && z.st.onDone(k);
       }
       onCheer && onCheer(k);
     } else {
@@ -699,6 +700,7 @@ export function initGameplay({ scene, camera, kids, input, heightAt, shoreZ, lan
   // ---------- per-frame ----------
   const v = new THREE.Vector3();
   return {
+    toast: (h, ms) => showToast(h, ms),
     busy: (k) => { const p = players[k.player]; return !!(p && p.quiz); },
     // returns true if the X press was used to open a station
     interact(k) {
@@ -719,6 +721,9 @@ export function initGameplay({ scene, camera, kids, input, heightAt, shoreZ, lan
     swapped() { updateCards(); },
     // other systems (vehicles, races) add their own X-prompts: pos may be a live Vector3 that moves
     addStation(st) { stations.push({ kind: 'custom', ...st }); },
+    // open a question panel for a place in the world (the market, the monkey...): st = { topics, thanks, onDone }
+    quizFor(k, st) { const p = players[k.player]; if (!p || p.quiz) return false; openQuiz(p, { kind: 'place', r: 3, ...st }); return true; },
+    sayLine(html, ms) { showToast(html, ms); },
     kidShells: (id) => (kidState[`kid-${id}`] ? kidState[`kid-${id}`].shells : 0),
     kidSpend: (id, n) => { const ks = kidState[`kid-${id}`]; if (!ks) return; ks.shells = Math.max(0, ks.shells - n); updateCards(); persist(); },
     kidLevel: (i, topic) => { const p = players[i]; return p && p.ks ? (p.ks.learner.levels[topic] || 2) : 2; },
@@ -801,9 +806,11 @@ export function initGameplay({ scene, camera, kids, input, heightAt, shoreZ, lan
         const st = k && !k.vehicle && isActive(i) && nearestStation(k);
         const el = promptEls[i];
         if (st) {
-          v.copy(k.holder.position); v.y += 1.9; v.project(camera);
+          v.copy(k.holder.position); v.y += 1.9;
+          // with a split screen each player's prompt sits on their own half
+          const sp = screenOf ? screenOf(i, v) : (v.project(camera), { x: (v.x * 0.5 + 0.5) * innerWidth, y: (-v.y * 0.5 + 0.5) * innerHeight });
           el.style.display = 'block';
-          el.style.left = `${(v.x * 0.5 + 0.5) * innerWidth}px`; el.style.top = `${(-v.y * 0.5 + 0.5) * innerHeight}px`;
+          el.style.left = `${sp.x}px`; el.style.top = `${sp.y}px`;
           el.innerHTML = `<b>X</b>${st.label}`;
         } else el.style.display = 'none';
       });

@@ -14,6 +14,8 @@ window.addEventListener('keydown', (e) => {
   if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab', 'Backspace'].includes(e.code)) e.preventDefault();
 });
 window.addEventListener('keyup', (e) => keys.delete(e.code));
+window.addEventListener('keydown', () => { Input.lastKey = performance.now(); });
+window.addEventListener('mousemove', () => { Input.lastKey = Math.max(Input.lastKey || 0, performance.now() - 1); });
 window.addEventListener('blur', () => keys.clear());
 
 // mouse: movement is collected between frames (pointer lock gives raw deltas), plus wheel and buttons
@@ -55,8 +57,9 @@ export class Input {
         s.connected = true; s.source = 'pad';
         const ax = pad.axes;
         const dz = (v) => (Math.abs(v) < 0.18 ? 0 : v);
-        s.move.x = dz(ax[0] || 0);
-        s.move.y = -dz(ax[1] || 0);
+        // round deadzone, then a soft curve: small tilts walk gently, a full push runs, and there is no sticky square corner
+        const stick = (x, y) => { const m = Math.hypot(x, y); if (m < 0.2) return [0, 0]; const n = Math.min(1, (m - 0.2) / 0.72); const c = n * n * (3 - 2 * n) * 0.35 + n * 0.65; return [x / m * c, y / m * c]; };
+        [s.move.x, s.move.y] = stick(ax[0] || 0, -(ax[1] || 0));
         const b = (n) => !!(pad.buttons[n] && pad.buttons[n].pressed);
         const v = (n) => (pad.buttons[n] ? pad.buttons[n].value : 0);
         s.a = b(0); s.b = b(1); s.x = b(2); s.y = b(3); s.start = b(9); s.view = b(8); s.mute = b(11);
@@ -65,7 +68,8 @@ export class Input {
         s.gas = Math.max(v(7), s.a ? 1 : 0);
         s.brake = Math.max(v(6), s.b ? 1 : 0);
         // the d-pad is reserved for the camera (up/down zoom, left/right turn)
-        s.rx = dz(ax[2] || 0); s.ry = dz(ax[3] || 0);
+        [s.rx, s.ry] = stick(ax[2] || 0, ax[3] || 0);
+        if (pad.buttons.some((b) => b && b.pressed) || Math.hypot(ax[0] || 0, ax[1] || 0) > 0.5) Input.lastPad = performance.now();
       } else if (kbUsed < KEY_LAYOUTS.length && (kbm ? (i === 0 || i - 1 - pads.length >= 0) : i - pads.length >= 0)) {
         const L = KEY_LAYOUTS[kbUsed++];
         s.connected = true; s.source = 'kb';
@@ -89,6 +93,9 @@ export class Input {
       }
       const p = this.prev[i];
       for (const bn of BTN) { s[bn + 'Pressed'] = s[bn] && !p[bn]; p[bn] = s[bn]; }
+      // how long View has been held (hold it to call your partner over)
+      const now = performance.now();
+      if (s.view) { p.viewSince = p.viewSince || now; s.viewHeld = (now - p.viewSince) / 1000; } else { p.viewSince = 0; s.viewHeld = 0; }
       this.players[i] = s;
     }
     // "any" aggregates everything for menus

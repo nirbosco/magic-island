@@ -124,7 +124,13 @@ export function makeLeafMaterial(map, uTime) {
   const m = new THREE.MeshStandardMaterial({ map, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.5, metalness: 0 });
   m.onBeforeCompile = (s) => {
     s.uniforms.uTime = uTime;
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime;')
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime;\nvarying vec3 vCamW;')
+      .replace('#include <project_vertex>', `#include <project_vertex>
+        #ifdef USE_INSTANCING
+          vCamW = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;
+        #else
+          vCamW = (modelMatrix * vec4(transformed, 1.0)).xyz;
+        #endif`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         #ifdef USE_INSTANCING
           vec3 ip = instanceMatrix[3].xyz;
@@ -134,7 +140,12 @@ export function makeLeafMaterial(map, uTime) {
         float sway = sin(uTime * 1.6 + ip.x * 0.37 + ip.z * 0.29 + position.y * 1.3) * 0.045 * position.y;
         transformed.x += sway; transformed.z += sway * 0.6;`);
     // light passing through leaves: brighten backlit leaves a touch (cheap translucency)
-    s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+    // leaves right in front of the camera dissolve away (a soft dither), so a bush never hides the kids
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vCamW;')
+      .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+        float camD = distance(vCamW, cameraPosition);
+        if (camD < 3.4) { float dith = fract(sin(dot(floor(gl_FragCoord.xy), vec2(12.9898, 78.233))) * 43758.5453); if (dith > (camD - 1.0) / 2.4) discard; }`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         totalEmissiveRadiance += diffuseColor.rgb * 0.08;`);
   };
   return m;

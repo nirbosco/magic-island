@@ -49,8 +49,8 @@ export function initVehicles(o) {
       v.pos = holder.position;
       game.addStation({
         pos: v.pos, r: type === 'boat' ? 3.6 : 3.2,
-        label: type === 'boat' ? '🛶 לנהוג בסירה' : '🛺 לנהוג בטוק-טוק',
-        ok: (k) => !k.vehicle && (!v.driver || (v.type === 'tuk' && !v.passenger)),
+        label: type === 'boat' ? '🛶 לנהוג בסירה' : type === 'moto' ? '🏍️ לרכוב על האופנוע' : '🛺 לנהוג בטוק-טוק',
+        ok: (k) => !k.vehicle && !k.zip && (!v.driver || (v.type === 'tuk' && !v.passenger)),
         act: (k) => (!v.driver ? enter(k, v, 'driver') : enter(k, v, 'passenger')),
       });
     });
@@ -64,13 +64,16 @@ export function initVehicles(o) {
   add('boat', 'boat', 6.2, BOAT_FIX, -30, offshore(-30), Math.PI, { driver: { x: 0, y: 0.45, z: -1.7 }, passenger: { x: 0, y: 0.45, z: 0.2 } });
   add('boat', 'boat', 6.2, BOAT_FIX, -37, offshore(-37), Math.PI, { driver: { x: 0, y: 0.45, z: -1.7 }, passenger: { x: 0, y: 0.45, z: 0.2 } });
   add('tuk', 'tuktuk', 3.6, TUK_FIX, 12, shoreZ(12) + 9, 0.3, { driver: { x: 0, y: 0.3, z: 0.45 }, passenger: { x: 0, y: 0.35, z: -0.8 } });
+  // Gal's motorbike: fast, leans into the turns, and pops a little wheelie when it takes off
+  add('moto', 'w2-motorbike', 2.1, Math.PI / 2, 19, shoreZ(19) + 11, 0.6, { driver: { x: 0, y: 0.72, z: -0.12 } });
 
   // ---------- getting in and out ----------
   function enter(k, v, seat) {
     k.vehicle = v; k.seat = seat; v[seat] = k;
     k.mode = 'idle'; k.speed = 0; k.action = 0; k.airborne = false; k.swim = false; k.climb = null; k.crouch = false; k.fy = undefined;
     if (k.ringMesh) k.ringMesh.visible = false;
-    play(k, 'idle', 0.2);
+    play(k, k.clips.sit && v.type !== 'boat' ? 'sit' : 'idle', 0.2);
+    if (v.type === 'moto') { v.wheelie = 0.5; game.sfx && game.sfx.honk(); }
     game.sfx && game.sfx.open();
     // the kid who is just tagging along hops into the back of the tuk-tuk too
     if (seat === 'driver' && v.type === 'tuk' && !v.passenger) {
@@ -86,7 +89,7 @@ export function initVehicles(o) {
     let at = null;
     for (const t of tries) { const p = v.pos.clone().add(t); if (v.type === 'boat' || walkable(v.pos.x, v.pos.z, p.x, p.z)) { at = p; break; } }
     at = at || v.pos.clone().add(tries[0]);
-    k.holder.position.set(at.x, heightAt(at.x, at.z), at.z); k.fy = undefined; k.heading = v.heading; k.holder.rotation.y = v.heading;
+    k.holder.position.set(at.x, heightAt(at.x, at.z), at.z); k.fy = undefined; k.heading = v.heading; k.holder.rotation.set(0, v.heading, 0);
     k.mode = 'idle'; k.speed = 0; play(k, 'idle', 0.2); refreshRing(k);
     // a tag-along passenger climbs out with the driver
     if (k === v.driver || !v.driver) { const p = v.passenger; if (p && (p.player < 0 || !isJoined(p.player))) leave(p); }
@@ -99,15 +102,17 @@ export function initVehicles(o) {
     if (s.xPressed || s.bPressed) { if (!(race.active && race.racers.some((r) => r.k === k))) { leave(k); return true; } }
     if (k.seat !== 'driver') return true;
     const mx = s.move.x, my = s.move.y, mag = Math.min(1, Math.hypot(mx, my));
-    const max = (v.type === 'boat' ? 10 : 8.5) * (s.rt ? 1.25 : 1) * (v.boost > 0 ? 1.6 : 1);
+    const max = (v.type === 'boat' ? 10 : v.type === 'moto' ? 12.5 : 8.5) * (s.rt ? 1.25 : 1) * (v.boost > 0 ? 1.6 : 1);
     if (mag > 0.15) {
       const want = fwd.clone().multiplyScalar(my).add(right.clone().multiplyScalar(mx));
       const target = Math.atan2(want.x, want.z);
       let a = target - v.heading; a = Math.atan2(Math.sin(a), Math.cos(a));
       // sharp turns slow you down a little, like a real boat
-      v.heading += Math.sign(a) * Math.min(Math.abs(a), dt * (v.type === 'boat' ? 1.9 : 2.4));
+      const turn = dt * (v.type === 'boat' ? 1.9 : v.type === 'moto' ? 2.8 : 2.4);
+      v.heading += Math.sign(a) * Math.min(Math.abs(a), turn);
+      v.lean = (v.lean || 0) + (Math.max(-1, Math.min(1, a * 1.5)) * Math.min(1, v.speed / 8) - (v.lean || 0)) * Math.min(1, dt * 5);
       v.speed += (max * mag * (1 - Math.min(0.5, Math.abs(a) / 3)) - v.speed) * Math.min(1, dt * 1.6);
-    } else v.speed += (0 - v.speed) * Math.min(1, dt * (v.type === 'boat' ? 0.8 : 2.5));
+    } else { v.speed += (0 - v.speed) * Math.min(1, dt * (v.type === 'boat' ? 0.8 : 2.5)); v.lean = (v.lean || 0) * Math.max(0, 1 - dt * 4); }
     if (s.aPressed && v.honk <= 0) { v.honk = 0.6; game.sfx && game.sfx.honk(); input.rumble(k.player, 0.3, 120); }
     k.speed = v.speed; k.heading = v.heading; // the follow camera swings in behind
     return true;
@@ -118,7 +123,7 @@ export function initVehicles(o) {
     return heightAt(x1, z1) > -0.15 && walkable(x0, z0, x1, z1);
   }
 
-  const tmp = new THREE.Vector3();
+  const tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3();
   function update(dt, t) {
     for (const v of vehicles) {
       if (!v.holder) continue;
@@ -127,7 +132,7 @@ export function initVehicles(o) {
       if (Math.abs(v.speed) > 0.01) {
         const nx = v.pos.x + Math.sin(v.heading) * v.speed * dt, nz = v.pos.z + Math.cos(v.heading) * v.speed * dt;
         if (canGo(v, v.pos.x, v.pos.z, nx, nz)) { v.pos.x = nx; v.pos.z = nz; } else { v.speed *= -0.25; if (v.driver && v.driver.player >= 0) input.rumble(v.driver.player, 0.5, 140); }
-        if (v.type === 'tuk') pushOut(v.pos, 1.1);
+        if (v.type !== 'boat') pushOut(v.pos, v.type === 'moto' ? 0.7 : 1.1);
       }
       if (v.type === 'boat') {
         v.pos.y = WATER + Math.sin(t * 1.4 + v.pos.x) * 0.06;
@@ -137,13 +142,21 @@ export function initVehicles(o) {
         // lean into the slope and bounce a little on bumps
         const ahead = heightAt(v.pos.x + Math.sin(v.heading) * 1.2, v.pos.z + Math.cos(v.heading) * 1.2);
         const pitch = Math.atan2(v.pos.y - ahead, 1.2);
-        v.holder.rotation.set(pitch, v.heading, Math.sin(t * 18) * Math.min(0.015, Math.abs(v.speed) * 0.002));
+        if (v.type === 'moto') {
+          v.wheelie = Math.max(0, (v.wheelie || 0) - dt);
+          const pop = v.driver && v.speed > 4 ? Math.sin(Math.min(1, v.wheelie * 2) * Math.PI) * 0.35 : 0;
+          v.holder.rotation.set(0, 0, 0); v.holder.rotateY(v.heading); v.holder.rotateX(pitch - pop); v.holder.rotateZ(-(v.lean || 0) * 0.45);
+        } else v.holder.rotation.set(pitch, v.heading, Math.sin(t * 18) * Math.min(0.015, Math.abs(v.speed) * 0.002));
       }
       v.holder.updateMatrixWorld(true);
       for (const seat of ['driver', 'passenger']) {
         const k = v[seat]; if (!k) continue;
         tmp.copy(spot(v, v.seats[seat]));
-        k.holder.position.copy(tmp); k.holder.rotation.y = v.heading; k.heading = v.heading; k.fy = tmp.y;
+        k.holder.position.copy(tmp); k.holder.quaternion.copy(v.holder.quaternion); k.heading = v.heading; k.fy = tmp.y;
+        if (k.clips.sit && k.current === k.clips.sit) {
+          k.hips = k.hips || k.holder.getObjectByName('Hips');
+          if (k.hips) { k.holder.updateMatrixWorld(true); const hy = k.hips.getWorldPosition(tmp2).y - k.holder.position.y; k.holder.position.y = tmp.y - hy + 0.1; }
+        }
         if (k.ringMesh) k.ringMesh.visible = false;
       }
       // the wake: a few foam puffs behind a moving boat

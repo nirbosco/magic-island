@@ -58,6 +58,7 @@ const CSS = `
   #home .go.focus { outline: .6vh solid #fff; outline-offset: .5vh; }
   #home .snd { font-size: 2.4vh; padding: 1.3vh 2.4vh; background: rgba(30,10,55,.6); color: #fff; backdrop-filter: blur(8px); box-shadow: inset 0 0 0 .3vh rgba(255,255,255,.18); }
   #home .help { position: absolute; bottom: .8vh; left: 0; right: 0; text-align: center; font: 500 1.8vh Rubik, Arial; color: rgba(255,255,255,.7); }
+  #home .help i.g { display: inline-grid; place-items: center; min-width: 2.6vh; height: 2.6vh; padding: 0 .6vh; margin: 0 .3vh; border-radius: 1.3vh; background: rgba(255,255,255,.2); color: #fff; font: 700 1.6vh Arial; font-style: normal; vertical-align: middle; }
   #home .shake { animation: hshake .35s; } @keyframes hshake { 25% { transform: translateX(-1vh); } 75% { transform: translateX(1vh); } }
   .homebtn { position: fixed; bottom: 3vh; right: 9vh; z-index: 6; width: 6vh; height: 6vh; border-radius: 50%; border: 0; cursor: pointer; background: rgba(30, 18, 40, .55); backdrop-filter: blur(8px); color: #fff; font-size: 3vh; }
 `;
@@ -72,8 +73,9 @@ export function initMenu(o) {
   const W = loadWardrobe();
   const saved = (() => { try { return JSON.parse(localStorage.getItem('magic-bay-setup') || '{}'); } catch (e) { return {}; } })();
   const hasPad = () => (navigator.getGamepads ? Array.from(navigator.getGamepads()) : []).some(Boolean);
-  const S = { on: false, ctrl: saved.ctrl || (hasPad() ? 'pad' : 'kbm'), count: saved.count || 1, pick: saved.pick || ['gal', 'or'], focus: [1, 0], preview: [{}, {}], msg: ['', ''], rep: [0, 0] };
-  const ROWS = [['count', 'kid', 'head', 'hat', 'back', 'pet', 'ctrl', 'sound', 'go'], ['kid', 'head', 'hat', 'back', 'pet', 'go']];
+  const isXbox = /Xbox/i.test(navigator.userAgent);
+  const S = { on: false, ctrl: isXbox ? 'pad' : saved.ctrl || (hasPad() ? 'pad' : 'kbm'), count: saved.count || 1, pick: saved.pick || ['gal', 'or'], focus: [1, 0], preview: [{}, {}], msg: ['', ''], rep: [0, 0] };
+  const ROWS = [['count', 'kid', 'head', 'hat', 'back', 'feet', 'pet', 'ctrl', 'sound', 'go'], ['kid', 'head', 'hat', 'back', 'feet', 'pet', 'go']];
   const kidObj = (id) => kids.find((k) => k.name === `kid-${id}`);
   const shellsOf = (id) => (game.kidShells ? game.kidShells(id) : 0);
 
@@ -99,7 +101,7 @@ export function initMenu(o) {
       h += `<div class="msg">${S.msg[i] || ''}</div></div>`;
     }
     const f0 = ROWS[0][S.focus[0]];
-    h += `<div class="help">מקל למעלה ולמטה: לבחור שורה · ימינה ושמאלה: להחליף · A: לקנות פריט נעול או להתחיל</div>
+    h += `<div class="help">${S.ctrl === 'kbm' ? 'לוחצים על החיצים בעכבר · Enter להתחיל' : '<i class="g">⬆⬇</i> לבחור שורה · <i class="g">⬅➡</i> להחליף · <i class="g" style="background:#2fb24a">A</i> להתחיל · <i class="g" style="background:#e5534b">B</i> לבטל · <i class="g">LB RB</i> ילד אחר'}</div>
       <div class="bottom"><button class="btn snd ${f0 === 'ctrl' ? 'focus' : ''}" data-act="ctrl" style="--fc:${COLORS[0]}">${S.ctrl === 'kbm' ? '⌨️🖱️ מקלדת ועכבר' : '🎮 שלטים'}</button><button class="btn snd ${f0 === 'sound' ? 'focus' : ''}" data-act="sound" style="--fc:${COLORS[0]}">${isMuted() ? '🔇 קול כבוי' : '🔊 קול דולק'}</button>
       <button class="btn go ${f0 === 'go' ? 'focus' : ''}" data-act="go" style="--fc:${COLORS[0]}"><span class="a">A</span>יאללה לשחק!</button></div>`;
     root.innerHTML = h;
@@ -169,7 +171,7 @@ export function initMenu(o) {
     const cx = STAGE.x, cz = STAGE.z + 4.4, box = new THREE.Box3(), sz = new THREE.Vector3();
     const scene = kids[0].holder.parent; if (!scene) return;
     for (const o of scene.children) {
-      if (!o.visible || kids.some((k) => k.holder === o) || o.name === 'pet') continue;
+      if (!o.visible || kids.some((k) => k.holder === o) || o.name === 'pet' || o.name === 'skate') continue;
       const p = o.position; if (p.z < STAGE.z - 0.3 || p.z > cz + 1 || Math.abs(p.x - cx) > 3.2) continue;
       box.setFromObject(o); if (box.isEmpty()) continue; box.getSize(sz); if (Math.max(sz.x, sz.z) > 6) continue;
       o.visible = false; hidden.push(o);
@@ -184,34 +186,56 @@ export function initMenu(o) {
   }
 
   // ---------- controller navigation ----------
+  // each player drives their own panel. The stick or d-pad moves between rows and changes the value;
+  // holding it scrolls (a short wait, then quick steps). A starts the game from any row (or buys a locked item,
+  // or flips a switch row); B cancels a try-on, and on the second panel B with nothing to cancel lets player 2 leave.
+  const HOLD = [0, 0], HOLDX = [0, 0];
+  function stepAxis(i, v, neg, pos, held, dt) {
+    const dir = neg || v < -0.55 ? -1 : pos || v > 0.55 ? 1 : 0;
+    if (!dir) { held[i] = 0; return 0; }
+    held[i] += dt;
+    if (held[i] === dt) return dir;                          // the moment it is pushed
+    if (held[i] > 0.38) { held[i] -= 0.13; return dir; }     // then repeat while held
+    return 0;
+  }
   function update(dt) {
     if (!S.on) return;
+    // whichever device is really being used wins: a controller press on a keyboard setup (or the other way round) switches it
+    const IC = input.constructor, now = performance.now();
+    if (S.ctrl === 'kbm' && IC.lastPad && now - IC.lastPad < 60 && !(IC.lastKey && now - IC.lastKey < 2500) && S.count === 1) setCtrl('pad');
+    else if (S.ctrl === 'pad' && !hasPad() && IC.lastKey && now - IC.lastKey < 60) setCtrl('kbm');
     for (let i = 0; i < 2; i++) {
       const s = input.players[i]; if (!s || !s.connected) continue;
-      if (i >= S.count) { if (i === 1 && (s.aPressed || s.startPressed) && S.count === 1) setCount(2); continue; }
-      const my = s.move.y, mx = s.move.x;
-      S.rep[i] -= dt;
-      const ud = s.upPressed || (my > 0.6 && S.rep[i] <= 0) ? -1 : s.downPressed || (my < -0.6 && S.rep[i] <= 0) ? 1 : 0;
-      const lr = s.leftPressed || (mx < -0.6 && S.rep[i] <= 0) ? 1 : s.rightPressed || (mx > 0.6 && S.rep[i] <= 0) ? -1 : 0;
-      if (ud) { S.rep[i] = 0.28; const row = ROWS[i][S.focus[i]]; if (S.preview[i][row]) { delete S.preview[i][row]; S.msg[i] = ''; redress(i); } S.focus[i] = Math.max(0, Math.min(ROWS[i].length - 1, S.focus[i] + ud)); game.sfx && game.sfx.open(); render(); }
-      else if (lr) { S.rep[i] = 0.28; change(i, lr); }
-      if (Math.abs(my) < 0.3 && Math.abs(mx) < 0.3 && !s.up && !s.down && !s.left && !s.right) S.rep[i] = 0;
+      if (i >= S.count) { if (i === 1 && (s.aPressed || s.startPressed) && S.count === 1) { setCount(2); game.sfx && game.sfx.right(); } continue; }
+      const ud = stepAxis(i, -s.move.y, s.up, s.down, HOLD, dt);
+      const lr = -stepAxis(i, s.move.x, s.left, s.right, HOLDX, dt); // right-to-left screen: pushing right goes to the item on the right (the previous one)
+      if (ud) { const row = ROWS[i][S.focus[i]]; if (S.preview[i][row]) { delete S.preview[i][row]; S.msg[i] = ''; redress(i); } const nf = Math.max(0, Math.min(ROWS[i].length - 1, S.focus[i] + ud)); if (nf !== S.focus[i]) { S.focus[i] = nf; game.sfx && game.sfx.open(); render(); } }
+      else if (lr) change(i, lr);
+      if (s.lbPressed || s.rbPressed) { S.focus[i] = ROWS[i].indexOf('kid'); change(i, s.lbPressed ? 1 : -1); }
+      if (s.bPressed) {
+        const row = ROWS[i][S.focus[i]];
+        if (S.preview[i][row]) { delete S.preview[i][row]; S.msg[i] = ''; redress(i); render(); }
+        else if (i === 1) { setCount(1); }
+        else { S.focus[i] = ROWS[i].indexOf('kid'); render(); }
+      }
       if (s.aPressed) {
         const row = ROWS[i][S.focus[i]];
         if (buy(i)) continue;
-        if (row === 'go') start();
-        else if (row === 'sound') { toggleMute(); render(); }
+        if (row === 'sound') { toggleMute(); render(); }
         else if (row === 'ctrl') setCtrl(S.ctrl === 'kbm' ? 'pad' : 'kbm');
         else if (row === 'count') setCount(S.count === 1 ? 2 : 1);
+        else { start(); return; }
       }
-      if (s.startPressed && i === 0) start();
+      if (s.startPressed) { start(); return; }
     }
   }
 
   function open() {
     input.mode = S.ctrl;
     S.on = true; root.classList.add('on'); document.body.classList.add('in-home'); homeBtn.style.display = 'none';
-    S.focus = [ROWS[0].indexOf('go'), 0]; S.preview = [{}, {}]; S.msg = ['', ''];
+    S.focus = [ROWS[0].indexOf('kid'), 0]; S.preview = [{}, {}]; S.msg = ['', '']; HOLD.fill(0); HOLDX.fill(0);
+    // swallow the press that opened the menu, so it doesn't start the game right away
+    input.players.forEach((p) => { if (p) { p.aPressed = false; p.startPressed = false; } });
     stage(); clearView(); redressAll(); render(); o.onOpen && o.onOpen();
   }
   function start() {

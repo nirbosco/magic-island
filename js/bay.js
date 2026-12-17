@@ -14,15 +14,17 @@ import { plantField, flowerField } from './plants.js';
 import { grassField } from './grass.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { Input, mouse } from './input.js';
+import { addSurface, floorAt, blockedAt, STEP } from './surfaces.js';
 import { createMinimap } from './minimap.js';
 import { initBuilding } from './build.js';
 import { initVehicles } from './vehicles.js';
 import { initWardrobe } from './wardrobe.js';
 import { initMenu } from './menu.js';
 import { initGameplay } from './gameplay.js';
+import { initVillage } from './village.js';
 
 const solids = []; // {x,z,r} things the kids bump into
-let building = null, minimap = null, vehicles = null, wardrobe = null, menu = null;
+let building = null, minimap = null, vehicles = null, wardrobe = null, menu = null, village = null;
 let playerCount = 2; // set on the home screen: a player past this number never joins by accident
 const climbs = []; // vine-covered rock pillars the kids can climb
 const barriers = []; // story gates: a segment { ax, az, bx, bz, w, locked() }
@@ -141,7 +143,7 @@ export function heightAt(x, z) {
   const side = sstep(70, 120, Math.abs(x));
   h = h * (1 - side) + Math.max(h, 6 + fbm(x * 0.02, z * 0.02) * 10) * side;
   // level plateaus: the temple clearing and, higher up, the kids' castle
-  for (const P of [TEMPLE, CASTLE]) {
+  for (const P of [TEMPLE, CASTLE, VILLAGE]) {
     const td = Math.hypot(x - P.x, z - P.z);
     const tw = 1 - sstep(P.r * 0.75, P.r * 1.35, td);
     h = h * (1 - tw) + P.h * tw;
@@ -155,12 +157,33 @@ export function heightAt(x, z) {
     const pw = (1 - sstep(PATH.w, PATH.w * 2.4, off)) * sstep(S.z0 - 6, S.z0 + 2, z) * (1 - sstep(S.z1 + 1, S.z1 + 6, z));
     h = h * (1 - pw) + ramp * pw;
   }
+  // the village road: a gentle ramp from the jungle path up to the village square
+  {
+    const { t, d } = roadAt(x, z);
+    if (d < ROAD.w * 2.6) {
+      const ha = pathHeight(ROAD.az), u = t * t * (3 - 2 * t), hr = ha + (VILLAGE.h - ha) * u;
+      const pw = 1 - sstep(ROAD.w, ROAD.w * 2.6, d);
+      h = h * (1 - pw) + hr * pw;
+    }
+  }
   return h;
 }
+function roadAt(x, z) {
+  const dx = ROAD.bx - ROAD.ax, dz = ROAD.bz - ROAD.az, L2 = dx * dx + dz * dz;
+  let t = ((x - ROAD.ax) * dx + (z - ROAD.az) * dz) / L2; t = Math.max(0, Math.min(1, t));
+  return { t, d: Math.hypot(x - (ROAD.ax + dx * t), z - (ROAD.az + dz * t)) };
+}
+function pathHeight(z) { const S = PATHS[0]; const u = Math.min(1, Math.max(0, (z - S.z0) / (S.z1 - S.z0))); return S.h0 + (S.h1 - S.h0) * (u * u * (3 - 2 * u)); }
+const inVillage = (x, z, m = 0) => Math.hypot(x - VILLAGE_SPOTS.tree.x, z - VILLAGE_SPOTS.tree.z) < 6.5 + m || Math.hypot(x - VILLAGE_SPOTS.tower.x, z - VILLAGE_SPOTS.tower.z) < 5 + m || Math.hypot(x - VILLAGE.x, z - VILLAGE.z) < VILLAGE.r * 0.82 + m || roadAt(x, z).d < ROAD.w + 1 + m;
 // world layout shared by terrain, plants and gameplay
 const TEMPLE = { x: 0, z: 96, r: 26, h: 12.5 };
 const CASTLE = { x: 0, z: 152, r: 19, h: 21 };
 const PATH = { z0: 9, h0: 1.4, w: 3.4 };
+// the village on a terrace east of the jungle path, and the side road that leads up to it
+const VILLAGE = { x: 44, z: 47, r: 23, h: 5.2 };
+const VSPOT = (ang, r) => ({ x: VILLAGE.x + Math.sin(ang) * r, z: VILLAGE.z + Math.cos(ang) * r });
+const VILLAGE_SPOTS = { tree: VSPOT(-0.15, 21), tower: VSPOT(2.05, 20.5) };
+const ROAD = { ax: 4, az: 25, bx: 26, bz: 41, w: 3 };
 const PATHS = [
   { z0: 9, z1: TEMPLE.z - TEMPLE.r * 0.7, h0: 1.4, h1: TEMPLE.h },
   { z0: TEMPLE.z + TEMPLE.r * 0.7, z1: CASTLE.z - CASTLE.r * 0.7, h0: TEMPLE.h, h1: CASTLE.h },
@@ -172,6 +195,7 @@ function pathX(z) {
 // places the jungle must stay out of: the paths and the middle of the clearings
 function keepClear(x, z, margin = 0) {
   for (const S of PATHS) if (z > S.z0 - 4 && z < S.z1 + 4 && Math.abs(x - pathX(z)) < PATH.w + 1.2 + margin) return true;
+  if (inVillage(x, z, margin)) return true;
   return Math.hypot(x - TEMPLE.x, z - TEMPLE.z) < TEMPLE.r * 0.85 + margin || Math.hypot(x - CASTLE.x, z - CASTLE.z) < CASTLE.r * 0.9 + margin;
 }
 
@@ -256,6 +280,12 @@ tg.translate(0, 0, 40);
       const td = Math.hypot(x - TEMPLE.x, z - TEMPLE.z);
       if (td < TEMPLE.r) c.lerp(new THREE.Color('#6aa24c'), 0.6 * (1 - sstep(TEMPLE.r * 0.6, TEMPLE.r, td)));
       if (td < 11 && z > TEMPLE.z - 2) c.lerp(new THREE.Color('#b9ad92'), 0.55 * (1 - sstep(8, 11, td)));
+      // the village: a warm packed-earth square ringed with grass, and its road
+      const vd = Math.hypot(x - VILLAGE.x, z - VILLAGE.z);
+      if (vd < VILLAGE.r) c.lerp(new THREE.Color('#7fb35a'), 0.7 * (1 - sstep(VILLAGE.r * 0.7, VILLAGE.r, vd)));
+      if (vd < 15) c.lerp(new THREE.Color('#c9a77a'), 0.8 * (1 - sstep(11, 15, vd)));
+      const rd = roadAt(x, z).d;
+      c.lerp(new THREE.Color('#b08b5c'), 0.85 * (1 - sstep(ROAD.w * 0.55, ROAD.w * 1.2, rd)));
     }
     col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
   }
@@ -937,6 +967,7 @@ grassField(scene, {
     const d = z - shoreZ(x); const h = heightAt(x, z);
     if (d < 10.5 || h < 1.0 || h > 9) return null;
     if (z > PATH.z0 - 3 && Math.abs(x - pathX(z)) < PATH.w) return null;
+    if (Math.hypot(x - VILLAGE.x, z - VILLAGE.z) < 15 || roadAt(x, z).d < ROAD.w) return null;
     // thinner where the sand fades into grass
     if (d < 14 && Math.random() > (d - 10.5) / 3.5) return null;
     return { x, y: h - 0.03, z };
@@ -1070,6 +1101,16 @@ function kid(name, { x, z, rot, mode, path, player = -1 }) {
         clips[hit[1]] = mixer.clipAction(c);
       });
     }, undefined, () => {});
+    // sitting (motorbike, tuk-tuk), hanging from the zipline, climbing a rope; and the skating stride
+    const pin = (c, keepUp) => { for (const tr of c.tracks) { if (!tr.name.endsWith('.position')) continue; const v = tr.values; const x0 = v[0], y0 = v[1], z0 = v[2];
+      let ry = 0, rz = 0; for (let i = 0; i < v.length; i += 3) { ry = Math.max(ry, Math.abs(v[i + 1] - y0)); rz = Math.max(rz, Math.abs(v[i + 2] - z0)); }
+      const upIsZ = rz > ry * 1.5; for (let i = 0; i < v.length; i += 3) { v[i] = x0; if (!keepUp) { v[i + 1] = y0; v[i + 2] = z0; } else if (upIsZ) v[i + 1] = y0; else v[i + 2] = z0; } } };
+    gltf.load(`assets/models/${name}-ride.glb`, (g4) => g4.animations.forEach((c) => {
+      const n = c.name.toLowerCase();
+      const key = n.includes('sit') ? 'sit' : n.includes('hang') ? 'ropehang' : n.includes('rope') ? 'ropeclimb' : null;
+      if (!key) return; pin(c, key === 'sit'); clips[key] = mixer.clipAction(c);
+    }), undefined, () => {});
+    gltf.load(`assets/models/${name}-skate.glb`, (g5) => { const c = g5.animations[0]; if (!c) return; pin(c, true); clips.skate = mixer.clipAction(c); }, undefined, () => {});
   }, undefined, () => console.warn('kid model missing', name));
 }
 function refreshRing(k) {
@@ -1192,8 +1233,8 @@ SHRINES.forEach((sh, i) => {
 const TEMPLE_DOOR = { x: 0, z: TEMPLE.z - 4 };
 let templeLight = null;
 model('temple', { size: 11, x: 0, z: TEMPLE.z + 7, rot: Math.PI, onLoad: (h) => {
-  const b = new THREE.Box3().setFromObject(h); const sz = b.getSize(new THREE.Vector3());
-  for (let xx = -sz.x / 2 + 1.6; xx <= sz.x / 2 - 1.6; xx += 2.6) solids.push({ x: xx, z: TEMPLE.z + 7 + 1, r: Math.min(sz.z / 2, 4.2) });
+  // the temple is walkable: climb its front stairs, stand on its terraces; its walls still stop you
+  addSurface(h, 0.25);
 } });
 templeLight = new THREE.PointLight('#ffcf6a', 0.6, 16, 1.6); templeLight.position.set(0, TEMPLE.h + 2.2, TEMPLE.z + 1.5); scene.add(templeLight);
 const templeBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 2.6, 60, 24, 1, true),
@@ -1307,7 +1348,14 @@ function climbPillar(x, z, H, face, span = 0.55) {
 climbPillar(34, shoreZ(34) + 15, 6.5, Math.PI + 0.25);
 climbPillar(pathX(57) + 9.5, 57, 7, -Math.PI / 2);
 climbPillar(-13, TEMPLE.z - 15, 7.5, Math.atan2(13, 11));
+// a climbable thing made from a model (a tree trunk, a tower's ladder): no treasure chest, its own reward,
+// and the kid steps out onto the deck around it instead of into the middle
+function addClimb({ x, z, r, top, base, face = 0, span = Math.PI, deckAt, onTop }) {
+  const c = { id: 1000 + climbs.length, x, z, r, top, base, face, span, pull: 1.3, deckAt, onTop, done: false, model: true };
+  climbs.push(c); return c;
+}
 function reachTop(k, c) {
+  if (c.model) { c.onTop && c.onTop(k); k.action = clipLen(k, k.P.idleFlair, 2.5); k.actionKey = k.P.idleFlair; play(k, k.P.idleFlair, 0.2); return; }
   if (c.done) return;
   c.done = true; climbSave.push(c.id); localStorage.setItem('magic-bay-climbs', JSON.stringify(climbSave));
   c.lid.rotation.x = -1.9; c.glow.intensity = 6;
@@ -1333,7 +1381,7 @@ function climbUpdate(k, s, dt) {
   const C = k.climb, c = C.c, p = k.holder.position, sp = CLIMB_SPEED[k.name] || 1.2;
   if (C.topT > 0) {
     C.topT -= dt; const f = 1 - Math.max(0, C.topT) / C.topDur;
-    const rr = c.r + 0.33 - f * 1.3;
+    const rr = c.r + 0.33 - f * (c.pull ?? 1.3);
     p.x = c.x + Math.sin(C.a) * rr; p.z = c.z + Math.cos(C.a) * rr; p.y = THREE.MathUtils.lerp(C.y, c.top, Math.min(1, f * 1.5));
     if (C.topT <= 0) { k.climb = null; k.fy = c.top; p.y = c.top; k.heading = C.a + Math.PI; play(k, 'idle', 0.3); reachTop(k, c); }
     return;
@@ -1349,6 +1397,7 @@ function climbUpdate(k, s, dt) {
   if (C.y <= c.base && up < 0) { k.climb = null; k.fy = c.base; p.x = c.x + Math.sin(C.a) * (c.r + 0.5); p.z = c.z + Math.cos(C.a) * (c.r + 0.5); play(k, 'idle', 0.2); return; }
   C.y = Math.max(c.base, C.y);
   if (C.y >= c.top - 1.3 && up > 0) {
+    if (c.deckAt) c.pull = (c.r + 0.33) - c.deckAt(C.a, c.r + 0.33);
     C.y = c.top - 1.3; C.topDur = C.topT = k.clips.topout ? Math.min(1.8, clipLen(k, 'topout', 1.2) * 0.9) : 0.9;
     play(k, k.clips.topout ? 'topout' : 'climbup', 0.12); input.rumble(k.player, 0.3, 120); return;
   }
@@ -1555,12 +1604,12 @@ let drag = null;
 renderer.domElement.addEventListener('pointerdown', (e) => {
   // keyboard-and-mouse: a click on the world captures the mouse, so moving it turns the camera
   if (input.mode === 'kbm' && mode === 'play' && !mouse.locked && !document.body.classList.contains('quizzing') && !document.body.classList.contains('building')) {
-    renderer.domElement.requestPointerLock && renderer.domElement.requestPointerLock(); return;
+    lockMouse(); return;
   }
   if (mouse.locked) return;
   drag = { x: e.clientX, y: e.clientY }; if (mode === 'cinematic') { cinematic = false; mode = 'free'; } });
 addEventListener('pointerup', () => { drag = null; });
-addEventListener('pointermove', (e) => { if (!drag) return; if (mode === 'play') camYaw -= (e.clientX - drag.x) * 0.005; else { cam.yaw -= (e.clientX - drag.x) * 0.004; cam.pitch -= (e.clientY - drag.y) * 0.003; } drag = { x: e.clientX, y: e.clientY }; });
+addEventListener('pointermove', (e) => { if (!drag) return; if (mode === 'play') G.yaw -= (e.clientX - drag.x) * 0.005; else { cam.yaw -= (e.clientX - drag.x) * 0.004; cam.pitch -= (e.clientY - drag.y) * 0.003; } drag = { x: e.clientX, y: e.clientY }; });
 let prevY = false;
 function controls(dt) {
   const pad = (navigator.getGamepads ? Array.from(navigator.getGamepads()) : []).find(Boolean);
@@ -1593,7 +1642,9 @@ function controls(dt) {
 // ---------------- players (controllers / keyboard) ----------------
 const input = new Input(); window.__input = input;
 let mode = 'cinematic'; // cinematic | play | free
-let camYaw = 0, camDist = 5.5, camTilt = 0, camZoom = 1;
+// the shared camera's orbit (yaw around the kids, tilt, zoom); each player gets their own copy when the screen splits
+const G = { yaw: 0, tilt: 0, zoom: 1 };
+let camDist = 5.5;
 const MOUSE_SENS = 1;
 // camera modes the players cycle with View (keyboard V): behind the kid, facing the kid, both kids together, high overview
 const CAM_MODES = [
@@ -1606,11 +1657,26 @@ let camMode = 2;
 const camLabel = document.createElement('div');
 camLabel.style.cssText = 'position:fixed;bottom:9vh;left:50%;transform:translateX(-50%);padding:.8vh 2vh;border-radius:3vh;background:rgba(30,20,40,.5);color:#fff;font:600 2.2vh Rubik,Arial,sans-serif;z-index:6;opacity:0;transition:opacity .4s;direction:rtl;backdrop-filter:blur(6px)';
 document.body.appendChild(camLabel);
-function setCamMode(i) {
-  camMode = (i + CAM_MODES.length) % CAM_MODES.length; camTilt = 0;
-  camLabel.textContent = '🎥 ' + CAM_MODES[camMode].name; camLabel.style.opacity = 1;
-  clearTimeout(setCamMode.t); setCamMode.t = setTimeout(() => { camLabel.style.opacity = 0; }, 1600);
+function setCamLabel(name) {
+  camLabel.textContent = '🎥 ' + name; camLabel.style.opacity = 1;
+  clearTimeout(setCamLabel.t); setCamLabel.t = setTimeout(() => { camLabel.style.opacity = 0; }, 1600);
 }
+function setCamMode(i) {
+  camMode = (i + CAM_MODES.length) % CAM_MODES.length; G.tilt = 0;
+  setCamLabel(CAM_MODES[camMode].name);
+}
+// hold View: your partner's kid hops over to stand next to you (so nobody gets lost on the island)
+function regroup(i) {
+  const me = kids.find((k) => k.player === i), other = kids.find((k) => k.player >= 0 && k.player !== i && joined[k.player]) || kids.find((k) => k.player < 0 && k !== me && k.holder.visible);
+  if (!me || !other || other.vehicle || (game && game.busy(other)) || other.climb) return;
+  const p = me.holder.position, a = me.heading + Math.PI * 0.75;
+  const x = p.x + Math.sin(a) * 1.4, z = p.z + Math.cos(a) * 1.4;
+  other.holder.position.set(x, heightAt(x, z), z); other.fy = undefined; other.airborne = false; other.speed = 0; other.heading = me.heading;
+  other.action = 1.4; other.actionKey = 'wave'; play(other, 'wave', 0.1);
+  input.rumble(i, 0.4, 160); if (other.player >= 0) input.rumble(other.player, 0.4, 160);
+  game && game.toast(`✨ ${KID_NAMES[other.name] || ''} ${other.name === 'kid-gal' ? 'הגיע' : 'הגיעה'}!`, 1600);
+}
+const KID_NAMES = { 'kid-gal': 'גל', 'kid-or': 'אור', 'kid-shai': 'שי' };
 function pushOut(p, r) {
   for (const o of solids) {
     if (o.top !== undefined && p.y > o.top - 0.4) continue; // standing on top of it
@@ -1622,13 +1688,14 @@ const JUMP_V = 5.0, GRAV = 13;
 let frameNo = 0;
 function updatePlayers(dt) {
   input.update();
-  const fwd = new THREE.Vector3(-Math.sin(camYaw), 0, -Math.cos(camYaw));
-  const right = new THREE.Vector3(Math.cos(camYaw), 0, -Math.sin(camYaw));
+  const fwd = new THREE.Vector3(), right = new THREE.Vector3();
   const swaps = [];
   for (const k of kids) {
     if (k.player < 0) continue;
     const s = input.players[k.player];
     if (!s || !s.connected) continue;
+    // "forward" is away from this player's own camera (each half of a split screen has its own)
+    { const y = yawFor(k.player); fwd.set(-Math.sin(y), 0, -Math.cos(y)); right.set(Math.cos(y), 0, -Math.sin(y)); }
     const mag = Math.min(1, Math.hypot(s.move.x, s.move.y));
     const touched = mag > 0.2 || s.aPressed || s.bPressed || s.xPressed || s.yPressed || s.lbPressed || s.rbPressed || s.startPressed;
     const deliberate = mag > 0.55 || s.aPressed || s.xPressed || s.yPressed;
@@ -1654,6 +1721,7 @@ function updatePlayers(dt) {
     if (mag > 0.15) { tx = fwd.x * s.move.y + right.x * s.move.x; tz = fwd.z * s.move.y + right.z * s.move.x; const l = Math.hypot(tx, tz) || 1; tx /= l; tz /= l; }
     const P = k.P;
     if (k.climb) { climbUpdate(k, s, dt); continue; }
+    if (k.zip && village) { village.zipUpdate(k, s, dt); continue; }
     // B: tap while running = roll or slide, hold = crouch and sneak
     if (!bm && s.bPressed && !k.airborne && k.speed > 2.4 && k.action <= 0) {
       k.dashT = P.dash === 'slide' ? 0.85 : 0.7; k.dashV = P.dash === 'slide' ? 6.5 : 5.6;
@@ -1661,9 +1729,10 @@ function updatePlayers(dt) {
     }
     k.crouch = !bm && s.b && !k.airborne && k.dashT <= 0;
     const running = s.source === 'pad' || s.source === 'kbm' ? mag > 0.8 : true;
-    const target = mag > 0.15 && k.action <= 0 ? (k.swim ? 1.9 * Math.max(0.5, mag) : k.crouch ? 1.1 * Math.max(0.6, mag) : running ? P.run : P.walk * Math.max(0.5, mag)) : 0;
+    const skate = k.skates && !k.swim && !k.crouch;
+    const target = mag > 0.15 && k.action <= 0 ? (k.swim ? 1.9 * Math.max(0.5, mag) : k.crouch ? 1.1 * Math.max(0.6, mag) : skate ? P.run * 1.35 * Math.max(0.45, mag) : running ? P.run : P.walk * Math.max(0.5, mag)) : 0;
     if (k.dashT > 0) { k.dashT -= dt; k.speed = k.dashV * Math.max(0.35, k.dashT / 0.8); }
-    else k.speed += (target - k.speed) * Math.min(1, dt * (target > k.speed ? P.accel : 9));
+    else k.speed += (target - k.speed) * Math.min(1, dt * (target > k.speed ? (skate ? P.accel * 0.45 : P.accel) : skate ? 1.1 : 9));
     if (mag > 0.15 && (k.action <= 0 || k.airborne)) {
       const want = Math.atan2(tx, tz);
       let d = want - k.heading; d = Math.atan2(Math.sin(d), Math.cos(d));
@@ -1676,21 +1745,29 @@ function updatePlayers(dt) {
       // stay on the island: no deep water, no climbing the cliffs
       const gh = heightAt(nx, nz);
       // stay close to the other player so both always fit on screen
-      if (walkable(p.x, p.z, nx, nz, k)) { p.x = nx; p.z = nz; } else { k.speed *= 0.3; k.dashT = 0; }
+      // blocked straight ahead? slide along the wall instead of stopping dead
+      if (walkable(p.x, p.z, nx, nz, k)) { p.x = nx; p.z = nz; }
+      else if (Math.abs(nx - p.x) > 1e-4 && walkable(p.x, p.z, nx, p.z, k)) { p.x = nx; k.speed *= 0.92; }
+      else if (Math.abs(nz - p.z) > 1e-4 && walkable(p.x, p.z, p.x, nz, k)) { p.z = nz; k.speed *= 0.92; }
+      else { k.speed *= 0.3; k.dashT = 0; }
     }
     pushOut(p, 0.35);
     // walk into the vines to start climbing
     if (!bm && mag > 0.3 && k.action <= 0 && k.clips.climbup && !k.swim) { const hit = climbFace(p, tx, tz); if (hit) { startClimb(k, hit); continue; } }
     // jump
     // A: jump. A running jump is each kid's own (Gal leaps far, Or spins, Shai hops); Or can jump again in the air
-    if (!bm && s.aPressed && !k.airborne && k.dashT <= 0 && !k.swim) {
+    // forgiving jumps: a press shortly before landing still counts, and so does one just after running off an edge
+    k.jumpBuf = s.aPressed ? 0.16 : Math.max(0, (k.jumpBuf || 0) - dt);
+    k.coyote = k.airborne ? Math.max(0, (k.coyote || 0) - dt) : 0.12;
+    if (!bm && k.jumpBuf > 0 && (!k.airborne || (k.coyote > 0 && k.vy <= 0)) && k.dashT <= 0 && !k.swim) {
+      k.jumpBuf = 0; k.coyote = 0;
       const big = k.speed > 3.0;
       k.vy = P.jump * (big ? 1.1 : 1); k.airborne = true; k.airJumps = P.airJump ? 1 : 0;
       const clip = big ? P.runJump : 'jump';
       if (big && P.runJump === 'leap') k.speed = Math.max(k.speed, 6.2);
       play(k, clip, 0.08); k.action = 0; input.rumble(k.player, 0.25, 80);
     } else if (!bm && s.aPressed && k.airborne && k.airJumps > 0) {
-      k.airJumps--; k.vy = P.jump * 0.85; play(k, 'spin', 0.05); k.current && (k.current.timeScale = 1.4); input.rumble(k.player, 0.2, 60);
+      k.jumpBuf = 0; k.airJumps--; k.vy = P.jump * 0.85; play(k, 'spin', 0.05); k.current && (k.current.timeScale = 1.4); input.rumble(k.player, 0.2, 60);
     }
     // feet: terrain, or the top of blocks the kids built (they can climb onto their own houses)
     const g = groundAt(p.x, p.z, k.fy ?? p.y);
@@ -1713,6 +1790,8 @@ function updatePlayers(dt) {
         if (P.trick === 'happyjump') { k.vy = 3; k.airborne = true; }
       }
     }
+    // pushing the stick ends a wave, cheer or trick right away, so the kid never feels stuck
+    if (k.action > 0 && mag > 0.35 && !k.airborne && ['wave', 'cheer', P.trick, P.idleFlair, 'hammer'].includes(k.actionKey)) { k.action = 0; k.actionKey = null; }
     if (k.action > 0) k.action -= dt;
     p.y = k.fy;
     k.holder.rotation.y = k.heading;
@@ -1720,6 +1799,7 @@ function updatePlayers(dt) {
     if (!k.airborne && k.action <= 0) {
       if (k.swim) { k.idleT = 0; play(k, k.speed > 0.3 ? 'swim' : 'swimidle', 0.3); }
       else if (k.crouch) { k.idleT = 0; const cr = (k.toddler || nearDuck(p)) && k.clips.crawl && k.speed > 0.2 ? 'crawl' : 'crouch'; play(k, cr, 0.2); k.current.timeScale = k.speed > 0.2 ? 1 : 0.0001; }
+      else if (k.skates && k.clips.skate && k.speed > 0.4) { k.idleT = 0; play(k, 'skate', 0.3); k.current.timeScale = mag > 0.15 ? Math.min(1.5, Math.max(0.7, k.speed / 4.5)) : 0.0001; }
       else if (k.speed > 2.6) { k.idleT = 0; play(k, 'run', 0.25); k.current.timeScale = Math.max(0.8, k.speed / P.run); }
       else if (k.speed > 0.25) { k.idleT = 0; play(k, P.walkClip, 0.25); k.current.timeScale = Math.min(1.4, Math.max(0.7, k.speed / 1.4)); }
       else {
@@ -1749,27 +1829,39 @@ function updatePlayers(dt) {
       }
     }
   }
-  // camera orbit: right stick of either controller, or mouse drag
-  for (const s of input.players) {
-    if (!s || !s.connected) continue;
-    if (s.viewPressed && mode === 'play') setCamMode(camMode + 1);
-    if (s.lookX) camYaw -= s.lookX * 0.0026 * MOUSE_SENS;
-    if (s.lookY) camTilt = Math.max(-0.8, Math.min(1, camTilt + s.lookY * 0.0022 * MOUSE_SENS));
-    if (s.wheel) camZoom = Math.max(0.55, Math.min(2.2, camZoom + s.wheel * 0.08));
-    if (s.rx) camYaw -= s.rx * dt * 2.2;
-    if (s.ry) camTilt = Math.max(-0.8, Math.min(1, camTilt - s.ry * dt * 1.4));
-    if (s.source === 'pad') {
-      if (s.up) camZoom = Math.max(0.55, camZoom - dt * 0.9); if (s.down) camZoom = Math.min(2.2, camZoom + dt * 0.9);
-      if (s.left) camYaw += dt * 1.8; if (s.right) camYaw -= dt * 1.8;
+  // camera orbit: each player turns their own camera (the shared one, or their half of a split screen)
+  input.players.forEach((s, i) => {
+    if (!s || !s.connected) return;
+    const V = camOf(i);
+    // View: tap to change the camera, hold to call your partner over
+    if (s.viewHeld > 0.9 && !input.prev[i].regrouped && mode === 'play') { input.prev[i].regrouped = true; regroup(i); }
+    if (!s.view && input.prev[i].viewWas && !input.prev[i].regrouped && mode === 'play') {
+      if (split && i < 2) { views[i].mode = (views[i].mode + 1) % 2; setCamLabel(CAM_MODES[views[i].mode].name); } else setCamMode(camMode + 1);
     }
-  }
-  if (keys.has('KeyJ')) camYaw += dt * 1.8; if (keys.has('KeyL')) camYaw -= dt * 1.8;
-  if (keys.has('KeyI')) camZoom = Math.max(0.55, camZoom - dt * 0.9); if (keys.has('KeyK')) camZoom = Math.min(2.2, camZoom + dt * 0.9);
-  if (keys.has('KeyU')) camTilt = Math.min(1, camTilt + dt * 1.2); if (keys.has('KeyO')) camTilt = Math.max(-0.8, camTilt - dt * 1.2);
+    if (!s.view) input.prev[i].regrouped = false;
+    input.prev[i].viewWas = s.view;
+    let manual = false;
+    if (s.lookX) { V.yaw -= s.lookX * 0.0026 * MOUSE_SENS; manual = true; }
+    if (s.lookY) V.tilt = Math.max(-0.8, Math.min(1, V.tilt + s.lookY * 0.0022 * MOUSE_SENS));
+    if (s.wheel) V.zoom = Math.max(0.55, Math.min(2.2, V.zoom + s.wheel * 0.08));
+    if (s.rx) { V.yaw -= s.rx * dt * 2.4; manual = true; }
+    if (s.ry) V.tilt = Math.max(-0.8, Math.min(1, V.tilt - s.ry * dt * 1.4));
+    if (s.source === 'pad') {
+      if (s.up) V.zoom = Math.max(0.55, V.zoom - dt * 0.9); if (s.down) V.zoom = Math.min(2.2, V.zoom + dt * 0.9);
+      if (s.left) { V.yaw += dt * 1.8; manual = true; } if (s.right) { V.yaw -= dt * 1.8; manual = true; }
+    }
+    // after the player turns the camera by hand, it waits a moment before swinging back behind the kid
+    if (manual) V.manualT = 1.4;
+  });
+  { const V = camOf(0); if (keys.has('KeyJ')) { V.yaw += dt * 1.8; V.manualT = 1.4; } if (keys.has('KeyL')) { V.yaw -= dt * 1.8; V.manualT = 1.4; } }
+  if (keys.has('KeyI')) G.zoom = Math.max(0.55, G.zoom - dt * 0.9); if (keys.has('KeyK')) G.zoom = Math.min(2.2, G.zoom + dt * 0.9);
+  if (keys.has('KeyU')) G.tilt = Math.min(1, G.tilt + dt * 1.2); if (keys.has('KeyO')) G.tilt = Math.max(-0.8, G.tilt - dt * 1.2);
 }
 // a kid whose controller nobody is using tags along behind the active player
 function groundAt(x, z, feet) {
   let g = Math.max(heightAt(x, z), -0.45);
+  // stairs, verandas, platforms and rooftops of the buildings
+  const f = floorAt(x, z, feet === undefined ? g : feet); if (f > g) g = f;
   for (const c of climbs) if (Math.hypot(x - c.x, z - c.z) < c.r + 0.15 && feet !== undefined && feet > c.top - 0.5) g = Math.max(g, c.top);
   if (building) { const top = building.surfaceAt(x, z, feet); if (top !== null && top > g) g = top; }
   return g;
@@ -1783,6 +1875,8 @@ function walkable(x0, z0, x1, z1, k) {
     if (o.kind === 'duck' && !(k && (k.crouch || k.actionKey === 'roll' || k.actionKey === 'slide') && (k.crouch || k.action > 0))) return false;
   }
   const g0 = heightAt(x0, z0), g1 = heightAt(x1, z1);
+  // walls of the buildings (a kid can still walk up their stairs, see groundAt)
+  { const feet = k && k.fy !== undefined ? k.fy : Math.max(g0, floorAt(x0, z0, g0 + 0.2)); if (blockedAt(x1, z1, feet)) return false; }
   if (g1 < -0.55 && !(k && k.clips && k.clips.swim && z1 > -46 && Math.abs(x1) < 66)) return false; // deep water, unless they can swim
   if (Math.abs(x1) > 72 || z1 > 168 || z1 < -40) return false;     // edge of the playable island
   const step = Math.hypot(x1 - x0, z1 - z0) || 0.001;
@@ -1810,12 +1904,51 @@ function companion(k, dt) {
   k.holder.rotation.y = k.heading;
   if (k.speed > 2.6) play(k, 'run', 0.25); else if (k.speed > 0.25) play(k, 'walk', 0.25); else play(k, 'idle', 0.4);
 }
+// ---------- the camera: one shared view, or a split screen when the two players wander apart ----------
+// Player 1 (blue) gets the right half and player 2 (pink) the left, the same sides as their cards and question panels.
+// The screen splits when they are more than SPLIT_AT metres apart and joins again when they come back together.
+const SPLIT_AT = 22, JOIN_AT = 13;
+let split = false, splitFade = 0;
+const views = [0, 1].map(() => ({ cam: { x: 0, y: 3, z: 0, yaw: 0, pitch: 0 }, yaw: 0, tilt: 0, zoom: 1, mode: 0, manualT: 0 }));
+G.manualT = 0;
+const viewCam = [camera.clone(), camera.clone()];
+const playing = () => kids.filter((k) => k.player >= 0 && k.player < 2 && joined[k.player]);
+function yawFor(player) { return split && player < 2 ? views[player].yaw : G.yaw; }
+function camOf(player) { return split && player < 2 ? views[player] : G; }
+function updateSplit() {
+  const ps = playing();
+  const d = ps.length === 2 ? ps[0].holder.position.distanceTo(ps[1].holder.position) : 0;
+  const want = mode === 'play' && ps.length === 2 && CAM_MODES[camMode].id !== 'high' && !document.body.classList.contains('quizzing') && d > (split ? JOIN_AT : SPLIT_AT);
+  if (want === split) return;
+  split = want;
+  if (split) {
+    // each half starts from the shared view, then settles behind its own kid
+    for (const v of views) { v.yaw = G.yaw; v.tilt = G.tilt; v.zoom = G.zoom; Object.assign(v.cam, cam); v.mode = 0; v.manualT = 0; }
+  } else {
+    const lead = views[Math.min(1, Math.max(0, lastActive))] || views[0];
+    G.yaw = lead.yaw; G.tilt = lead.tilt;
+  }
+  document.body.classList.toggle('split', split);
+  resize();
+}
 function followCamera(dt) {
+  updateSplit();
+  G.manualT -= dt; views.forEach((v) => { v.manualT -= dt; });
+  if (split) {
+    for (const k of playing()) {
+      const V = views[k.player];
+      frameView(V.cam, V, CAM_MODES[V.mode], [k], k, dt);
+    }
+    return;
+  }
   const M = CAM_MODES[camMode];
   let ps = kids.filter((k) => k.player >= 0 && joined[k.player]);
   if (!ps.length) ps = kids.filter((k) => k.player >= 0);
   if (!ps.length) return;
   const lead = ps.find((k) => k.player === lastActive) || ps[0];
+  frameView(cam, G, M, ps, lead, dt);
+}
+function frameView(C, V, M, ps, lead, dt) {
   // single-kid modes frame the player who moved last; shared frames both unless they're far apart
   if (M.id !== 'shared' && M.id !== 'high') ps = [lead];
   else if (ps.length === 2 && ps[0].holder.position.distanceTo(ps[1].holder.position) > 16) ps = [lead];
@@ -1826,15 +1959,15 @@ function followCamera(dt) {
   const driving = !!(lead.vehicle && lead.seat === 'driver');
   if (M.id === 'behind' || M.id === 'front' || driving) {
     const want = lead.heading + (M.id === 'front' && !driving ? 0 : Math.PI);
-    let d = want - camYaw; d = Math.atan2(Math.sin(d), Math.cos(d));
+    let d = want - V.yaw; d = Math.atan2(Math.sin(d), Math.cos(d));
     const mouseCam = input.mode === 'kbm' && lead.player === 0 && !driving;
-    if (!mouseCam && (lead.speed > 0.3 || M.id === 'front')) camYaw += d * Math.min(1, dt * (M.id === 'front' && !driving ? 3 : driving ? 2.2 : 1.6));
+    if (!mouseCam && V.manualT <= 0 && (lead.speed > 0.3 || M.id === 'front')) V.yaw += d * Math.min(1, dt * (M.id === 'front' && !driving ? 3 : driving ? 2.2 : 1.6));
   }
-  let dist = Math.min(M.id === 'high' ? 30 : 14, (M.dist + (M.id === 'shared' ? spread * 0.6 : 0)) * camZoom);
-  if (driving && M.id !== 'high') dist = Math.max(dist, 8.5 * camZoom);
+  let dist = Math.min(M.id === 'high' ? 30 : 14, (M.dist + (M.id === 'shared' ? spread * 0.6 : 0)) * V.zoom);
+  if (driving && M.id !== 'high') dist = Math.max(dist, 8.5 * V.zoom);
   // don't let a palm trunk, lantern pole or statue stand between the camera and the kids: come in front of it
   if (M.id !== 'high') {
-    const ux = Math.sin(camYaw), uz = Math.cos(camYaw);
+    const ux = Math.sin(V.yaw), uz = Math.cos(V.yaw);
     for (const o of [...solids, ...beachLanterns.map((l) => ({ x: l.x, z: l.z, r: 0.5 }))]) {
       if (o.top !== undefined || o.r > 2.2) continue;
       const t = (o.x - c.x) * ux + (o.z - c.z) * uz;
@@ -1843,14 +1976,14 @@ function followCamera(dt) {
       if (perp < o.r + 0.45) dist = Math.max(2.6, Math.min(dist, t - o.r - 0.7));
     }
   }
-  const h = M.h * camZoom + camTilt * dist * 0.6 + (M.id === 'shared' ? dist * 0.3 - M.h * 0.0 : 0);
-  const tx = c.x + Math.sin(camYaw) * dist, tz = c.z + Math.cos(camYaw) * dist;
+  const h = M.h * V.zoom + V.tilt * dist * 0.6 + (M.id === 'shared' ? dist * 0.3 - M.h * 0.0 : 0);
+  const tx = c.x + Math.sin(V.yaw) * dist, tz = c.z + Math.cos(V.yaw) * dist;
   const ty = Math.max(c.y + h, heightAt(tx, tz) + 0.9, 0.6);
   const k = Math.min(1, dt * 4);
-  cam.x += (tx - cam.x) * k; cam.z += (tz - cam.z) * k; cam.y += (ty - cam.y) * k;
-  const look = new THREE.Vector3(c.x - cam.x, c.y + M.look - cam.y, c.z - cam.z);
-  cam.yaw = Math.atan2(-look.x, -look.z);
-  cam.pitch = Math.atan2(look.y, Math.hypot(look.x, look.z));
+  C.x += (tx - C.x) * k; C.z += (tz - C.z) * k; C.y += (ty - C.y) * k;
+  const look = new THREE.Vector3(c.x - C.x, c.y + M.look - C.y, c.z - C.z);
+  C.yaw = Math.atan2(-look.x, -look.z);
+  C.pitch = Math.atan2(look.y, Math.hypot(look.x, look.z));
 }
 
 // ---------------- gameplay ----------------
@@ -1859,6 +1992,13 @@ const game = initGameplay({
   lanterns: beachLanterns,
   jellies,
   isActive: (i) => joined[i],
+  screenOf: (i, v) => {
+    const half = split && i < 2;
+    const c = half ? viewCam[i] : camera;
+    const q = v.clone().project(c);
+    const w = half ? innerWidth / 2 : innerWidth, x0 = half && i === 0 ? innerWidth / 2 : 0;
+    return { x: x0 + (q.x * 0.5 + 0.5) * w, y: (-q.y * 0.5 + 0.5) * innerHeight };
+  },
   turtleSpot: new THREE.Vector3(-20, 0, shoreZ(-20) + 1.5),
   elephantSpot: new THREE.Vector3(-8, 0, shoreZ(-8) + 6),
   onCheer: (k) => { if (k && k.player >= 0) { k.action = 2.4; play(k, 'cheer', 0.2); } },
@@ -1874,7 +2014,7 @@ const game = initGameplay({
     buildSpot: { x: BUILD_ZONE.x, z: BUILD_ZONE.z, r: 9 },
     shrines: SHRINES,
     tabletArea: { x: 0, z: TEMPLE.z - 12, r0: 3, r1: 11 },
-    extraPois: [{ x: 21, z: TEMPLE.z + 6, icon: '💦', size: 10 }, { x: -11, z: 129, icon: '💦', size: 10 }, { x: -17, z: TEMPLE.z + 2, icon: '🌳', size: 12 }],
+    extraPois: [{ x: VILLAGE.x, z: VILLAGE.z, icon: '🏘️', size: 14 }, { x: 21, z: TEMPLE.z + 6, icon: '💦', size: 10 }, { x: -11, z: 129, icon: '💦', size: 10 }, { x: -17, z: TEMPLE.z + 2, icon: '🌳', size: 12 }],
     onStep: (n, silent) => questVisuals(n, silent),
     onShrine: (i) => { shrineGlow[i].intensity = 6; },
   },
@@ -1893,6 +2033,18 @@ vehicles = initVehicles({
   isJoined: (i) => joined[i], refreshRing, ringColor: (i) => RING_COLORS[i] || '#fff',
 });
 window.__veh = vehicles;
+// the village terrace: houses, the market, creatures, the banyan treehouse, the bamboo tower with its zipline, giant tic-tac-toe
+{
+  const rot = -Math.PI / 2 - 0.35, fw = { x: Math.sin(rot), z: Math.cos(rot) };
+  const nx = 21 + fw.x * 5, nz = TEMPLE.z + 6 + fw.z * 5;
+  village = initVillage({
+    scene, model, gltf, heightAt, V: VILLAGE, ROAD, addSurface, addClimb, floorAt, blockedAt, game, kids, play, input, shoreZ, T,
+    isJoined: (i) => joined[i], ringColor: (i) => RING_COLORS[i] || '#fff',
+    cheer: (k) => { k.action = 2.2; k.actionKey = 'cheer'; play(k, 'cheer', 0.2); },
+    spots: VILLAGE_SPOTS,
+    nagaSpot: { x: nx, z: nz, y: heightAt(nx, nz) + 1.2, rot: rot + Math.PI },
+  });
+}
 wardrobe = initWardrobe({ scene, kids, gltf: new GLTFLoader() });
 menu = initMenu({
   kids, input, game, wardrobe, heightAt, shoreZ, play,
@@ -1904,7 +2056,8 @@ menu = initMenu({
     playerCount = count;
     input.mode = ctrl || 'pad';
     // keyboard and mouse plays best from behind the kid, with the mouse captured
-    if (input.mode === 'kbm') { setCamMode(0); camTilt = 0.15; try { renderer.domElement.requestPointerLock(); } catch (e) { /* needs a click: the on-screen tip asks for one */ } }
+    if (input.mode !== 'kbm') { setCamMode(count === 1 ? 0 : 2); G.manualT = 0; }
+    if (input.mode === 'kbm') { setCamMode(0); G.tilt = 0.15; lockMouse(); }
     // the picked kids belong to the players; with one player, another kid tags along as a companion
     kids.forEach((k) => { k.player = -1; });
     pick.forEach((id, i) => { const k = kids.find((kk) => kk.name === `kid-${id}`); if (k) k.player = i; });
@@ -1992,6 +2145,49 @@ function updateHint(dt) {
   if (hintT > 0 && !talking) { hintT -= dt; if (hintT <= 0) hintEl.classList.remove('on'); }
 }
 
+// split screen: each half is drawn straight to the canvas with its own camera (the glow and haze effects are skipped
+// while split, which also keeps the frame rate up), and its own sun shadow around its kid
+function renderSplit() {
+  const W = innerWidth, H = innerHeight, hw = Math.floor(W / 2);
+  renderer.setScissorTest(true);
+  for (const i of [0, 1]) {
+    const V = views[i], c = viewCam[i];
+    c.position.set(V.cam.x, V.cam.y, V.cam.z); c.rotation.set(V.cam.pitch, V.cam.yaw, 0, 'YXZ');
+    c.aspect = hw / H; c.updateProjectionMatrix(); c.updateMatrixWorld();
+    window.__pano.position.set(V.cam.x, 0, V.cam.z); window.__dome.position.set(V.cam.x, 0, V.cam.z);
+    sun.position.copy(SUN_DIR).multiplyScalar(200).add(new THREE.Vector3(V.cam.x, 0, V.cam.z - 30)); sun.target.position.set(V.cam.x, 0, V.cam.z - 30); sun.target.updateMatrixWorld();
+    const x = i === 0 ? W - hw : 0;
+    renderer.setViewport(x, 0, hw, H); renderer.setScissor(x, 0, hw, H);
+    renderer.render(scene, c);
+  }
+  renderer.setScissorTest(false); renderer.setViewport(0, 0, W, H);
+}
+// a small marker at the edge of each player's view points to their partner when the partner is out of sight
+const buddyEls = [0, 1].map(() => { const d = document.createElement('div'); d.className = 'buddy'; document.body.appendChild(d); return d; });
+function updateBuddies() {
+  const ps = playing();
+  buddyEls.forEach((el, i) => {
+    const me = ps.find((k) => k.player === i), other = ps.find((k) => k.player !== i);
+    if (mode !== 'play' || !me || !other) { el.classList.remove('on'); return; }
+    const half = split;
+    const c = half ? viewCam[i] : camera;
+    const v = other.holder.position.clone(); v.y += 1.2;
+    const q = v.clone().project(c);
+    const behind = q.z > 1;
+    if (!half && !behind && Math.abs(q.x) < 0.92 && Math.abs(q.y) < 0.9) { el.classList.remove('on'); return; }
+    if (half && !behind && Math.abs(q.x) < 0.85 && Math.abs(q.y) < 0.85) { el.classList.remove('on'); return; }
+    let ax = behind ? -q.x : q.x, ay = behind ? -q.y : q.y;
+    const m = Math.max(Math.abs(ax), Math.abs(ay)) || 1; ax /= m; ay /= m;
+    const w = half ? innerWidth / 2 : innerWidth, x0 = half && i === 0 ? innerWidth / 2 : 0;
+    const px = x0 + (ax * (half ? 0.34 : 0.42) + 0.5) * w, py = (-ay * 0.4 + 0.5) * innerHeight + (half ? (i === 0 ? -1 : 1) * innerHeight * 0.06 : 0);
+    const d = Math.round(me.holder.position.distanceTo(other.holder.position));
+    const ang = Math.atan2(-ay, ax);
+    el.style.left = px + 'px'; el.style.top = py + 'px'; el.style.setProperty('--c', RING_COLORS[other.player]); el.style.setProperty('--a', ang + 'rad');
+    const html = `<i></i><img src="assets/face-${other.name.slice(4)}.jpg" alt=""><span>${d} מ׳</span>`;
+    if (el._h !== html) { el.innerHTML = html; el._h = html; }
+    el.classList.add('on');
+  });
+}
 function tick() {
   const dt = Math.min(clock.getDelta(), 0.05);
   const t = clock.elapsedTime;
@@ -2002,6 +2198,7 @@ function tick() {
   if (vehicles) vehicles.update(dt, clockT);
   if (menu) menu.update(dt);
   if (wardrobe) wardrobe.update(dt, clockT);
+  if (village) village.update(dt, clockT);
   updateHint(dt);
   game.update(dt, t);
   clockT = t;
@@ -2063,7 +2260,8 @@ function tick() {
     rays.uniforms.uStrength.value += (target - rays.uniforms.uStrength.value) * Math.min(1, dt * 3);
   }
   for (const k of skyLanterns) { k.position.y += k.userData.v * dt; k.position.x += Math.sin(t * 0.3 + k.userData.p) * dt * 0.4; if (k.position.y > 90) k.position.y = 4; k.rotation.y += dt * 0.3; }
-  composer.render();
+  if (split) renderSplit(); else composer.render();
+  updateBuddies();
 
   // adaptive resolution keeps it smooth on the console
   frames++; acc += dt;
@@ -2080,6 +2278,8 @@ resize();
 tick();
 window.__cam = cam;
 window.__setCinematic = (v) => { cinematic = v; };
+function lockMouse() { try { const r = renderer.domElement.requestPointerLock && renderer.domElement.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch (e) { /* needs a click: the on-screen tip asks for one */ } }
+window.__setMode = (m) => { cinematic = false; mode = m; };
 window.__dbg = { renderer, scene, camera, composer, THREE };
-window.__h = heightAt; window.__walk = walkable; window.__solids = solids; window.__px = pathX; window.__shot = (z, back = 9, up = 3.2, look = 0) => { const x = pathX(z - back); Object.assign(window.__cam, { x, z: z - back, y: heightAt(x, z - back) + up, yaw: Math.PI + Math.atan2(pathX(z) - x, back) * -1 + look, pitch: -0.1 }); };
+window.__h = heightAt; window.__ground = groundAt; window.__blocked = blockedAt; window.__walk = walkable; window.__dbg = () => ({ split, joined: [...joined], mode, camMode, playing: playing().map((k) => k.name), playerCount }); window.__solids = solids; window.__px = pathX; window.__shot = (z, back = 9, up = 3.2, look = 0) => { const x = pathX(z - back); Object.assign(window.__cam, { x, z: z - back, y: heightAt(x, z - back) + up, yaw: Math.PI + Math.atan2(pathX(z) - x, back) * -1 + look, pitch: -0.1 }); };
 window.__climb = (k, i = 0) => { const c = climbs[i]; const a = c.face; k.holder.position.set(c.x + Math.sin(a) * (c.r + 0.5), c.base, c.z + Math.cos(a) * (c.r + 0.5)); k.fy = c.base; startClimb(k, { c, a }); return c; };
