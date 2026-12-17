@@ -716,6 +716,8 @@ export function initGameplay({ scene, camera, kids, input, heightAt, shoreZ, lan
     swapped() { updateCards(); },
     // other systems (vehicles, races) add their own X-prompts: pos may be a live Vector3 that moves
     addStation(st) { stations.push({ kind: 'custom', ...st }); },
+    kidShells: (id) => (kidState[`kid-${id}`] ? kidState[`kid-${id}`].shells : 0),
+    kidSpend: (id, n) => { const ks = kidState[`kid-${id}`]; if (!ks) return; ks.shells = Math.max(0, ks.shells - n); updateCards(); persist(); },
     kidLevel: (i, topic) => { const p = players[i]; return p && p.ks ? (p.ks.learner.levels[topic] || 2) : 2; },
     kidRecord: (i, topic, ok) => { const p = players[i]; if (p && p.ks) { p.ks.learner.record(topic, ok); persist(); } },
     step: () => Q.step,

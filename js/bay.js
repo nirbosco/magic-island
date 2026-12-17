@@ -17,10 +17,13 @@ import { Input } from './input.js';
 import { createMinimap } from './minimap.js';
 import { initBuilding } from './build.js';
 import { initVehicles } from './vehicles.js';
+import { initWardrobe } from './wardrobe.js';
+import { initMenu } from './menu.js';
 import { initGameplay } from './gameplay.js';
 
 const solids = []; // {x,z,r} things the kids bump into
-let building = null, minimap = null, vehicles = null;
+let building = null, minimap = null, vehicles = null, wardrobe = null, menu = null;
+let playerCount = 2; // set on the home screen: a player past this number never joins by accident
 const climbs = []; // vine-covered rock pillars the kids can climb
 const barriers = []; // story gates: a segment { ax, az, bx, bz, w, locked() }
 const obstacles = []; // jungle path challenges: a segment { ax, az, bx, bz, w, kind: 'jump' | 'duck' }
@@ -1546,7 +1549,7 @@ composer.addPass(grade);
 const cam = { x: 4, z: 0, y: 3.2, yaw: 0.0, pitch: 0.02, vy: 0 };
 let cinematic = true, cineT = 0;
 const keys = new Set();
-addEventListener('keydown', (e) => { keys.add(e.code); if (e.code === 'KeyC') { cinematic = true; mode = 'cinematic'; } if (e.code === 'KeyF') { cinematic = false; mode = 'free'; } if (e.code === 'KeyP') { cinematic = false; mode = 'play'; } });
+addEventListener('keydown', (e) => { keys.add(e.code); if (mode === 'menu') return; if (e.code === 'KeyH' && menu) { menu.open(); return; } if (e.code === 'KeyC') { cinematic = true; mode = 'cinematic'; } if (e.code === 'KeyF') { cinematic = false; mode = 'free'; } if (e.code === 'KeyP') { cinematic = false; mode = 'play'; } });
 addEventListener('keyup', (e) => keys.delete(e.code));
 let drag = null;
 renderer.domElement.addEventListener('pointerdown', (e) => { drag = { x: e.clientX, y: e.clientY }; if (mode === 'cinematic') { cinematic = false; mode = 'free'; } });
@@ -1627,7 +1630,7 @@ function updatePlayers(dt) {
     if (mode !== 'play') continue;
     // a player who hasn't touched anything for 40s while the other one plays steps back, and their kid follows along again
     if (joined[k.player] && idleFor[k.player] > 40 && joined.some((j, i) => j && i !== k.player && (idleFor[i] || 0) < 5)) { joined[k.player] = false; kids.forEach(refreshRing); game && game.swapped(); }
-    if (deliberate && !joined[k.player]) { showHint(12); joined[k.player] = true; kids.forEach(refreshRing); game && game.swapped(); }
+    if (deliberate && !joined[k.player] && k.player < playerCount) { showHint(12); joined[k.player] = true; kids.forEach(refreshRing); game && game.swapped(); }
     if (!joined[k.player]) { if (!k.vehicle) companion(k, dt); continue; }
     if (k.vehicle && vehicles) { vehicles.control(k, s, fwd, right, dt); if (touched) lastActive = k.player; continue; }
     if (touched) lastActive = k.player;
@@ -1879,6 +1882,25 @@ vehicles = initVehicles({
   isJoined: (i) => joined[i], refreshRing, ringColor: (i) => RING_COLORS[i] || '#fff',
 });
 window.__veh = vehicles;
+wardrobe = initWardrobe({ scene, kids, gltf: new GLTFLoader() });
+menu = initMenu({
+  kids, input, game, wardrobe, heightAt, shoreZ, play,
+  leaveVehicle: (k) => vehicles && vehicles.leave(k),
+  isMuted: () => localStorage.getItem('magic-bay-muted') === '1',
+  toggleMute: () => toggleMute(),
+  onOpen: () => { mode = 'menu'; cinematic = false; joined.fill(false); kids.forEach(refreshRing); },
+  onStart: ({ count, pick }) => {
+    playerCount = count;
+    // the picked kids belong to the players; with one player, another kid tags along as a companion
+    kids.forEach((k) => { k.player = -1; });
+    pick.forEach((id, i) => { const k = kids.find((kk) => kk.name === `kid-${id}`); if (k) k.player = i; });
+    if (count === 1) { const tag = kids.find((k) => k.player < 0 && k.name !== 'kid-shai') || kids.find((k) => k.player < 0); if (tag) tag.player = 1; }
+    joined.fill(false); for (let i = 0; i < count; i++) joined[i] = true;
+    idleFor.fill(0); lastActive = 0; kids.forEach(refreshRing); game.swapped();
+    mode = 'play'; cinematic = false; showHint(12);
+  },
+});
+window.__menu = menu;
 building = initBuilding({
   scene, tex: (u) => tex(u), zone: BUILD_ZONE, groundAt: (x, z) => heightAt(x, z), input,
   getShells: (i) => game.shells(i), spendShells: (i, n) => game.spend(i, n), toast: (h) => game.toast(h), sfx: game.sfx, kidsRef: () => kids,
@@ -1906,7 +1928,7 @@ function resize() {
 }
 addEventListener('resize', resize);
 
-manager.onLoad = () => { setTimeout(() => document.getElementById('loading').classList.add('done'), 300); };
+manager.onLoad = () => { setTimeout(() => document.getElementById('loading').classList.add('done'), 300); setTimeout(() => { if (menu && !menu.opened) { menu.opened = true; mode = 'menu'; cinematic = false; menu.open(); } }, 400); };
 if (/[?&]debug/.test(location.search)) document.body.classList.add('debug');
 // the controls legend: shows when someone joins, and again whenever nobody has touched anything for a while
 const hintEl = document.getElementById('hint');
@@ -1952,6 +1974,8 @@ function tick() {
 
   updatePlayers(dt);
   if (vehicles) vehicles.update(dt, clockT);
+  if (menu) menu.update(dt);
+  if (wardrobe) wardrobe.update(dt, clockT);
   updateHint(dt);
   game.update(dt, t);
   clockT = t;
@@ -1969,7 +1993,8 @@ function tick() {
     document.querySelector('.mmap').style.display = vis ? '' : 'none';
   }
   if (mode === 'play') cinematic = false;
-  if (mode === 'play') followCamera(dt);
+  if (mode === 'menu' && menu) menu.camera(cam, dt);
+  else if (mode === 'play') followCamera(dt);
   else if (cinematic) {
     // slow glide along the beach, gently swinging the view across the bay
     cineT += dt * 0.035;

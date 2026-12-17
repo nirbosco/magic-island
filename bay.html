@@ -1,10 +1,10 @@
 <!DOCTYPE html>
 <html lang="he" dir="rtl">
 <head>
-<meta name="robots" content="noindex, nofollow">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>המפרץ הקסום</title>
+<title>האי הקסום</title>
+<link rel="stylesheet" href="assets/fonts/fonts.css">
 <style>
   html, body { margin: 0; height: 100%; background: #0b1a2a; overflow: hidden; font-family: "Rubik", "Segoe UI", Arial, sans-serif; }
   canvas { display: block; width: 100vw; height: 100vh; }
@@ -25,12 +25,13 @@
   #mute { position: fixed; bottom: 3vh; right: 2vh; z-index: 6; width: 6vh; height: 6vh; border-radius: 50%; border: 0; cursor: pointer;
     background: rgba(30, 18, 40, .55); backdrop-filter: blur(8px); color: #fff; font-size: 3vh; display: grid; place-items: center; }
   #mute:focus-visible { outline: .4vh solid #fff4dc; }
+  body.in-home .hud-card, body.in-home .hud-goal, body.in-home .mmap, body.in-home #hint, body.in-home #mute, body.in-home .prompt, body.in-home .say, body.in-home .race-hud { display: none !important; }
   #stats { position: fixed; top: 1vh; left: 1vh; color: #fff; font: 1.4vh monospace; opacity: .6; z-index: 3; direction: ltr; display: none; }
   body.debug #stats { display: block; }
 </style>
 </head>
 <body>
-<div id="loading"><div style="text-align:center">המפרץ הקסום<div class="bar"><i id="bar"></i></div></div></div>
+<div id="loading"><div style="text-align:center">האי הקסום<div class="bar"><i id="bar"></i></div></div></div>
 <div id="hint"><span><b style="background:#3fb950">A</b> קפיצה</span><span><b style="background:#3d8bff">X</b> לדבר</span><span><b style="background:#f2c14e">Y</b> טריק</span><span><b style="background:#e5534b">B</b> להתכופף</span><span><b style="background:#6b6b7b">LB RB</b> להחליף ילד</span><span><b style="background:#6b6b7b">☰</b> מפה</span><span><b style="background:#6b6b7b">R3</b> שקט</span></div>
 <button id="mute" aria-label="השתקה">🔊</button>
 <div id="stats"></div>
