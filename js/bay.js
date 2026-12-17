@@ -1917,11 +1917,17 @@ const muteBtn = document.getElementById('mute');
 function applyMute() {
   const m = localStorage.getItem('magic-bay-muted') === '1';
   muteBtn.textContent = m ? '🔇' : '🔊'; muteBtn.setAttribute('aria-label', m ? 'להחזיר את הקול' : 'השתקה');
-  document.querySelectorAll('audio').forEach((a) => { a.muted = m; });
+  document.querySelectorAll('audio').forEach((a) => { a.muted = m || document.hidden; });
   if (m && 'speechSynthesis' in window) speechSynthesis.cancel();
   game && game.setMuted && game.setMuted(m);
 }
-function toggleMute() { localStorage.setItem('magic-bay-muted', localStorage.getItem('magic-bay-muted') === '1' ? '0' : '1'); applyMute(); }
+function toggleMute() {
+  localStorage.setItem('magic-bay-muted', localStorage.getItem('magic-bay-muted') === '1' ? '0' : '1'); applyMute();
+  const m = localStorage.getItem('magic-bay-muted') === '1';
+  game && game.toast && game.toast(m ? '🔇 הקול כבוי' : '🔊 הקול דולק', 1600);
+}
+// leaving the tab silences everything at once; coming back restores the player's own choice
+document.addEventListener('visibilitychange', () => { applyMute(); if (document.hidden) { document.querySelectorAll('audio').forEach((a) => { a.muted = true; }); if ('speechSynthesis' in window) speechSynthesis.cancel(); } });
 muteBtn.addEventListener('click', (e) => { e.stopPropagation(); toggleMute(); muteBtn.blur(); });
 applyMute();
 function updateHint(dt) {
