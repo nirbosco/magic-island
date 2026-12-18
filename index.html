@@ -36,9 +36,9 @@
   .buddy i::after { content: ''; position: absolute; left: -1.1vh; top: -1.3vh; border: 1.3vh solid transparent; border-left: 2vh solid var(--c); filter: drop-shadow(0 .2vh .4vh rgba(0,0,0,.5)); }
   body.split::after { content: ''; position: fixed; top: 0; bottom: 0; left: 50%; width: .7vh; transform: translateX(-50%); z-index: 5; pointer-events: none;
     background: linear-gradient(180deg, #fff6c2, #ffd23f 50%, #fff6c2); box-shadow: 0 0 2.4vh rgba(30,10,40,.6); }
-  .locktip { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%) scale(.9); z-index: 6; pointer-events: none; opacity: 0; transition: opacity .25s, transform .25s; padding: 2vh 3.4vh; border-radius: 3vh; background: rgba(30,12,50,.72); backdrop-filter: blur(8px); color: #fff; font: 700 3vh Fredoka, Rubik, Arial, sans-serif; text-align: center; direction: rtl; }
-  .locktip small { display: block; margin-top: .6vh; font: 500 2vh Rubik, Arial, sans-serif; opacity: .8; }
-  .locktip.on { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  .locktip { position: fixed; left: 50%; bottom: 11vh; transform: translateX(-50%); z-index: 6; pointer-events: none; opacity: 0; transition: opacity .25s; padding: .8vh 2vh; border-radius: 2vh; background: rgba(30,12,50,.6); color: #fff; font: 600 2vh Rubik, Arial, sans-serif; white-space: nowrap; }
+  .locktip small { display: inline; margin-inline-start: 1vh; font: 500 1.7vh Rubik, Arial, sans-serif; opacity: .75; }
+  .locktip.on { opacity: 1; }
   body.in-home .locktip { display: none; }
   #hint .kb-line { font-size: 1.9vh; opacity: .85; flex-basis: 100%; justify-content: center; }
   body.building #hint, body.quizzing #hint { display: none; }

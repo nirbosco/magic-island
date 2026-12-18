@@ -277,7 +277,7 @@ const FAR = { d: 1e9, t: 0 };
 export function riverAt(x, z) { return x > -40 || z > 100 || z < -60 ? FAR : polyAt(RIVER, x, z); }
 function road2At(x, z) { return x < 48 || x > 185 || z < 28 || z > 95 ? FAR : polyAt(ROAD2, x, z); }
 // where kids may walk: the bay and its hill, the mangrove lands in the west, the market lands in the east
-function inWorld(x, z) { return (Math.abs(x) <= 72 && z > -40 && z < 168) || (x < -60 && x > -392 && z > -48 && z < 150) || (x > 60 && x < 272 && z > -12 && z < 150) || (x > 205 && x < 262 && z > -10 && z < 30); }
+function inWorld(x, z) { return (Math.abs(x) <= 72 && z > -80 && z < 168) || (x < -60 && x > -392 && z > -48 && z < 150) || (x > 60 && x < 272 && z > -12 && z < 150) || (x > 205 && x < 262 && z > -10 && z < 30); }
 function westH(x, z) {
   const dR = riverAt(x, z).d;
   let h = 0.5 + (fbm(x * 0.06, z * 0.06) - 0.5) * 1.1 + sstep(28, 120, dR) * (4 + fbm(x * 0.025, z * 0.025) * 11);
@@ -1285,6 +1285,8 @@ function refreshRing(k) {
 }
 function clipLen(k, key, fallback) { const a = k.clips[key]; return a ? a.getClip().duration : fallback; }
 function play(k, key, fade = 0.3) {
+  // in the water only the swimming clips make sense (a wave or a cheer looked like standing on the sea floor)
+  if (k.swim && key !== 'swim' && key !== 'swimidle') key = k.speed > 0.3 ? 'swim' : 'swimidle';
   const a = k.clips[key] || k.clips[{ stylish: 'walk', unsteady: 'walk', crouch: 'walk', leap: 'jump', spin: 'jump', hop: 'jump', happyjump: 'jump', cartwheel: 'handstand', backflip: 'jump', handstand: 'cheer', victory: 'cheer', dance: 'cheer', sway: 'idle', roll: 'jump', slide: 'run' }[key]] || k.clips.idle;
   if (!a || k.current === a) return;
   const once = k.player >= 0 && ONE_SHOTS.has(key);
@@ -1955,7 +1957,8 @@ function swimStep(k, s, p, dt, bm) {
   const headRel = k.headRel ?? (KID_H[k.name] || 1.3) * 0.85;
   const wave = Math.sin(clockT * 1.6 + p.x * 0.3) * 0.05;
   // the face and shoulders stay clearly above the water line (a kid swimming with only the hat showing looked lost)
-  const surfaceY = 0.34 + wave - headRel;
+  // swimming forward the body lies flat at head height, so it rides with the head right at the waterline and the back under it
+  const surfaceY = (k.speed > 0.6 ? 0.02 : 0.1) + wave - headRel;
   // B: dive, A: up. Near the top you float back to the surface on your own
   const vin = bm ? 0 : (s.b ? 1 : 0) - (s.a ? 1 : 0);
   let maxDive = Math.max(0, surfaceY - floorY - 0.35);
@@ -2000,7 +2003,9 @@ function updateWater(dt, t) {
   // a diving kid lies flat to swim, and stands up again near the surface
   for (const k of kids) {
     // under the water the body lies flat to swim and floats tilted when resting; at the top it stays upright
-    const want = k.swim && k.dive > 0.5 ? (k.speed > 0.6 ? 1.2 : 0.55) : 0;
+    // swimming forward the body lies along the water with the head up; resting, the kid treads water almost upright
+    // (the swim-forward clip already lies flat; only the resting clip, which treads water upright, gets a slight lean)
+    const want = !k.swim || k.speed > 0.6 ? 0 : k.dive > 0.5 ? 0.45 : 0.1;
     k.swimPitch = (k.swimPitch || 0) + (want - (k.swimPitch || 0)) * Math.min(1, dt * 4);
     if (k.swim || k.swimPitch > 0.01) { k.holder.rotation.order = 'YXZ'; k.holder.rotation.x = k.swimPitch; }
   }
@@ -2205,6 +2210,8 @@ function walkable(x0, z0, x1, z1, k) {
   if (building && k && building.solidAt(x1, z1, k.fy ?? heightAt(x1, z1))) return false;
   return true;
 }
+window.__walk = (a, b, c, d, k) => walkable(a, b, c, d, k);
+window.__walkWhy = (x1, z1, k) => ({ obst: obstacles.filter((o) => segDist(x1, z1, o) < o.w).map((o) => o.kind), inWorld: inWorld(x1, z1), bar: barriers.filter((b) => b.locked() && segDist(x1, z1, b) < b.w).length, build: !!(building && k && building.solidAt(x1, z1, k.fy ?? heightAt(x1, z1))), g: heightAt(x1, z1) });
 function companion(k, dt) {
   // several kids may tag along: each one keeps its own distance so they walk in a little line, not a heap
   const leader = kids.find((o) => o.player >= 0 && joined[o.player] && o !== k);
@@ -2604,7 +2611,7 @@ applyMute();
 const HINT_PAD = hintEl.innerHTML;
 const HINT_KBM = '<span><b class="k">W A S D</b> הליכה</span><span><b class="k">🖱️</b> להסתכל</span><span><b class="k">רווח</b> קפיצה</span><span><b class="k">קליק</b> לדבר</span><span><b class="k">קליק ימני</b> טריק</span><span><b class="k">Shift</b> לאט</span><span><b class="k">C</b> להתכופף</span><span><b class="k">Tab</b> להחליף ילד</span><span><b class="k">גלגלת</b> זום</span><span><b class="k">M</b> מפה</span><span><b class="k">V</b> מצלמה</span><span><b class="k">N</b> שקט</span>';
 let hintMode = 'pad';
-const lockTip = document.createElement('div'); lockTip.className = 'locktip'; lockTip.innerHTML = '🖱️ לחצו על המסך כדי לשלוט עם העכבר<small>Esc משחרר את העכבר</small>'; document.body.appendChild(lockTip);
+const lockTip = document.createElement('div'); lockTip.className = 'locktip'; lockTip.innerHTML = '🖱️ קליק על המסך מפעיל את העכבר<small>Esc משחרר</small>'; document.body.appendChild(lockTip);
 const BTN_C = { A: '#3fb950', B: '#e5534b', X: '#3d8bff', Y: '#f2c14e' };
 function contextKeys(k, kb) {
   const b = (pad, key, label) => `<span><b ${kb ? 'class="k"' : `style="background:${BTN_C[pad] || '#6b6b7b'}"`}>${kb ? key : pad}</b> ${label}</span>`;
