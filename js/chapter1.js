@@ -20,6 +20,7 @@ const CSS = `
 
 export function initChapter1(o) {
   const { scene, quest, game, input, kids, joined, heightAt, shoreZ, gltf, creatures, castle, play, rumble, setGoal } = o;
+  const canSwim = o.canSwim || (() => true);
   const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
   const Q = quest, F = (f) => Q.flag(f);
   const active = () => kids.filter((k) => k.player >= 0 && joined[k.player]);
@@ -172,22 +173,32 @@ export function initChapter1(o) {
       { text: kb() ? 'אני זורקת טבעות למים, ואתם מביאים לי אותן. מחזיקים C כדי לצלול, ורווח כדי לעלות.' : 'אני זורקת טבעות למים, ואתם מביאים לי אותן. מחזיקים את הכפתור האדום כדי לצלול, ואת הירוק כדי לעלות.', voice: kb() ? null : 'q_mom3' },
       { set: 'mom' }, { run: (cx) => throwRings(cx.k) },
     ];
-    if (!F('lesson')) return [{ text: `עוד ${rings.filter((r) => !r.got).length} טבעות! צוללים עמוק, אני רואה אתכם.`, voice: null }];
+    // asking Mom again always helps: the rings that are left land close to the raft (and after a reload she throws a new set)
+    if (!F('lesson')) {
+      const left = rings.filter((r) => !r.got).length;
+      if (!left) return [{ text: 'בואו ננסה שוב! אני זורקת טבעות, הפעם קרוב אליי.', voice: null }, { run: (cx) => throwRings(cx.k, true) }];
+      return [{ text: `עוד ${left} טבעות! אני זורקת אותן קרוב יותר, תראו איך הן זוהרות.`, voice: null }, { run: () => throwRings(null, true, true) }];
+    }
     return [{ text: 'אני מחכה פה לכל מי שיגיע לחוף. ואם מישהו רוצה תחרות שחייה, אני פה!', voice: 'q_mom7' }];
   };
   Q.addNPC(MOM);
 
   // P1.1 the diving lesson: rings at different depths around the raft, more and deeper for the older kids
   const rings = [];
-  function throwRings(k) {
-    rings.forEach((r) => scene.remove(r.m)); rings.length = 0;
-    const kid = k.name.slice(4), n = kid === 'gal' ? 5 : kid === 'or' ? 3 : 1;
+  let ringsAt = 0, ringKid = 'gal';
+  function throwRings(k, near = false, keepCount = false) {
+    const left = rings.filter((r) => !r.got).length;
+    rings.forEach((r) => scene.remove(r.m)); rings.length = 0; ringsAt = performance.now();
+    if (k) ringKid = k.name.slice(4);
+    const kid = ringKid, n = keepCount ? Math.max(1, left) : kid === 'gal' ? 5 : kid === 'or' ? 3 : 1;
     const cols = ['#ff5f6d', '#ffc23d', '#3dd68c', '#3d8bff', '#b45cff'];
     for (let i = 0; i < n; i++) {
       let x, z, fl, tries = 0;
       // spread out around the raft, never on top of another ring
-      do { const a = Math.random() * 6.28, d = 4 + Math.random() * (kid === 'shai' ? 3 : 11); x = RAFT.x + Math.cos(a) * d; z = RAFT.z + Math.sin(a) * d; fl = heightAt(x, z); tries++; }
-      while (((fl > (kid === 'shai' ? -0.9 : -1.8)) || rings.some((r) => Math.hypot(r.m.position.x - x, r.m.position.z - z) < 4)) && tries < 80);
+      // only where a kid can really swim (inside the bay, away from huts, boats and the big turtle)
+      do { const a = Math.random() * 6.28, d = (near ? 3 : 4) + Math.random() * (kid === 'shai' || near ? 3.5 : 10); x = RAFT.x + Math.cos(a) * d; z = RAFT.z + Math.sin(a) * d; fl = heightAt(x, z); tries++; }
+      while (((fl > (kid === 'shai' ? -0.9 : -1.8)) || !canSwim(x, z) || rings.some((r) => Math.hypot(r.m.position.x - x, r.m.position.z - z) < 3)) && tries < 160);
+      if (tries >= 160) { const a = i / n * 6.28; x = RAFT.x + Math.cos(a) * 3.5; z = RAFT.z + Math.sin(a) * 3.5; fl = heightAt(x, z); }
       // before the mask you can dive about a metre and a half; the older kids get the deepest of those
       const depth = kid === 'shai' ? Math.max(fl + 0.5, -0.7) : Math.max(fl + 0.6, kid === 'gal' ? -1.6 : -1.3);
       const m = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.09, 10, 24), new THREE.MeshStandardMaterial({ color: cols[i], emissive: cols[i], emissiveIntensity: 0.9 }));
@@ -201,9 +212,11 @@ export function initChapter1(o) {
     for (const r of rings) {
       if (r.got) continue;
       r.m.rotation.z = t; r.m.position.y += Math.sin(t * 2 + r.m.position.x) * 0.002;
+      // a ring nobody reached for a minute floats up to just under the surface, so it can always be caught
+      if (performance.now() - ringsAt > 60000 && r.m.position.y < -0.5) r.m.position.y += dt * 0.3;
       for (const k of active()) {
         const p = k.holder.position; const dy = r.m.position.y - (p.y + 0.7);
-        if (Math.hypot(p.x - r.m.position.x, p.z - r.m.position.z) < 1.3 && Math.abs(dy) < 1.4) {
+        if (Math.hypot(p.x - r.m.position.x, p.z - r.m.position.z) < 1.6 && Math.abs(dy) < 1.8) {
           r.got = true; scene.remove(r.m); game.sfx.catch(); rumble(k.player, 0.3, 90);
           const left = rings.filter((x) => !x.got).length;
           game.toast(left ? `🤿 ${kidName(k)} הביא${k.name === 'kid-gal' ? '' : 'ה'} טבעת! עוד ${left}` : '🤿 כל הטבעות אצלכם!', 1800);
@@ -412,18 +425,20 @@ export function initChapter1(o) {
   }
 
   // ---------- the goal line at the top, and Dad's three-step hints ----------
+  // the closest of a list of {x, z} places to the lead kid, or the fallback when the list is empty
+  const nearest = (list, from, fb) => { let b = null, bd = Infinity; for (const p of list) { const d = from ? Math.hypot(p.x - from.x, p.z - from.z) : 0; if (d < bd) { bd = d; b = p; } } return b ? { x: b.x, z: b.z } : { x: fb.x, z: fb.z }; };
   const STEPS = [
-    { when: () => !F('bag'), goal: '🎒 מצאו את התרמיל ליד הסלעים בחוף', hints: ['אני רואה מכאן משהו כתום ליד הסלעים בחוף.', 'לכו לאורך החוף, ליד הסלעים במרכז.', 'התרמיל ממש קרוב לים, באמצע החוף. פשוט הולכים אליו.'] },
-    { when: () => !F('shell'), goal: '🐚 משהו מצלצל בשלולית!', hints: ['שומעים צלצול? זה בא מהחוף.', 'קרוב לתרמיל, ליד המים.', 'הקונכייה בשלולית ממש ליד קו המים, קצת שמאלה מהתרמיל.'] },
-    { when: () => !F('mom'), goal: '🏊‍♀️ שחו אל אמא בלגונה', hints: ['השריקה באה מהמים!', 'יש רפסודה עם שמשייה כתומה בלגונה.', 'שוחים ישר לרפסודה עם השמשייה הכתומה, ולוחצים לדבר.'] },
-    { when: () => !F('lesson'), goal: '🤿 הביאו לאמא את הטבעות מהמים', hints: ['הטבעות זוהרות מתחת למים, סביב הרפסודה.', kb() ? 'מחזיקים C כדי לצלול ושוחים אל הטבעת.' : 'מחזיקים את הכפתור האדום כדי לצלול, ושוחים אל הטבעת.', 'צריך לשחות ממש דרך הטבעת. אם היא עמוקה, ממשיכים להחזיק לצלול.'] },
-    { when: () => !F('garden_task'), goal: '🐢 דברו עם סבתא צבה', hints: ['סבתא צבה שוחה ליד החוף.', 'היא הצבה הענקית עם הגינה על הגב, משמאל לחוף.', 'עומדים על החוף מול הצבה ולוחצים לדבר.'] },
-    { when: () => !F('garden'), goal: () => `🌺 אספו פרחים לגינה של סבתא צבה (${flowersTotal()} בסל)`, hints: ['הפרחים פזורים על החוף.', 'הולכים על הפרח והוא נכנס לסל.', 'כשיש מספיק פרחים, חוזרים לסבתא צבה.'] },
-    { when: () => !F('pilpi'), goal: '🐘 פילפילון התחבא! מצאו אותו', hints: ['שומעים את הצפצופים? השלט רועד יותר כשמתקרבים.', 'הוא מפחד מגדולים. מי הכי קטנה במשפחה?', `מחליפים לשי עם ${kb() ? 'Tab' : 'LB או RB'}, והולכים איתה לפילפילון.`] },
-    { when: () => !F('tickle_made') && !Q.has('tickle'), goal: () => (Q.has('feather') && Q.has('stick') ? `🎒 חברו את הנוצה והמקל (${kb() ? 'I' : 'LT'} פותח את התיק)` : '🦪 הצדפה הענקית בשונית מחכה למשהו'), hints: ['הצדפה בשונית אוהבת דגדוגים. במה מדגדגים?', 'נוצה! יש ערימת חול שפילפילון יכול להתיז עליה, ומקל סחף על החוף.', `כשיש נוצה ומקל, פותחים את התיק (${kb() ? 'I' : 'LT'}) ומחברים אותם.`] },
-    { when: () => !Q.has('pearl') && !F('pearl_given'), goal: '🦪 דגדגו את הצדפה הענקית בשונית', hints: ['הצדפה בשונית, מתחת למים.', 'צוללים אליה עם מקל הדגדוג.', 'כשהיא צוחקת היא נפתחת לכמה שניות. מהר לתפוס את הפנינה!'] },
-    { when: () => !F('spark1'), goal: '🐙 הביאו את הפנינה לשמונה התמנון', hints: ['שמונה גר בספינה הטבועה.', 'הספינה בשונית, בצד ימין, עמוק.', 'עוקבים אחרי הקונכייה עם הפנינה ולא מורידים ממנה את העיניים.'] },
-    { when: () => !F('boat_fixed'), goal: '🛶 תקנו את הסירה עם המדחף', hints: ['הסירה על החוף, בצד שמאל.', 'עם המדחף בתיק, ניגשים לסירה.', 'שומרים על הבועה באמצע עד שהפס מתמלא.'] },
+    { when: () => !F('bag'), at: { x: BAG.x, z: BAG.z }, goal: '🎒 מצאו את התרמיל ליד הסלעים בחוף', hints: ['אני רואה מכאן משהו כתום ליד הסלעים בחוף.', 'לכו לאורך החוף, ליד הסלעים במרכז.', 'התרמיל ממש קרוב לים, באמצע החוף. פשוט הולכים אליו.'] },
+    { when: () => !F('shell'), at: { x: SHELL.x, z: SHELL.z }, goal: '🐚 משהו מצלצל בשלולית!', hints: ['שומעים צלצול? זה בא מהחוף.', 'קרוב לתרמיל, ליד המים.', 'הקונכייה בשלולית ממש ליד קו המים, קצת שמאלה מהתרמיל.'] },
+    { when: () => !F('mom'), at: { x: RAFT.x, z: RAFT.z }, goal: '🏊‍♀️ שחו אל אמא בלגונה', hints: ['השריקה באה מהמים!', 'יש רפסודה עם שמשייה כתומה בלגונה.', 'שוחים ישר לרפסודה עם השמשייה הכתומה, ולוחצים לדבר.'] },
+    { when: () => !F('lesson'), at: (from) => nearest(rings.filter((r) => !r.got).map((r) => r.m.position), from, RAFT), goal: '🤿 הביאו לאמא את הטבעות מהמים', hints: ['הטבעות זוהרות מתחת למים, סביב הרפסודה.', kb() ? 'מחזיקים C כדי לצלול ושוחים אל הטבעת.' : 'מחזיקים את הכפתור האדום כדי לצלול, ושוחים אל הטבעת.', 'צריך לשחות ממש דרך הטבעת. אם היא עמוקה, ממשיכים להחזיק לצלול.'] },
+    { when: () => !F('garden_task'), at: { x: TURTLE.pos.x, z: TURTLE.pos.z }, goal: '🐢 דברו עם סבתא צבה', hints: ['סבתא צבה שוחה ליד החוף.', 'היא הצבה הענקית עם הגינה על הגב, משמאל לחוף.', 'עומדים על החוף מול הצבה ולוחצים לדבר.'] },
+    { when: () => !F('garden'), at: (from) => { const T = TASK[Q.S.flags.garden_kid]; if (T && T.done()) return { x: TURTLE.pos.x, z: TURTLE.pos.z }; return nearest(pickups.filter((p) => p.id.startsWith('fl-') && p.when()).map((p) => p.g.position), from, TURTLE.pos); }, goal: () => `🌺 אספו פרחים לגינה של סבתא צבה (${flowersTotal()} בסל)`, hints: ['הפרחים פזורים על החוף.', 'הולכים על הפרח והוא נכנס לסל.', 'כשיש מספיק פרחים, חוזרים לסבתא צבה.'] },
+    { when: () => !F('pilpi'), at: () => { const s = HIDE[P.spot] || HIDE[0]; return { x: s.x, z: s.z }; }, goal: '🐘 פילפילון התחבא! מצאו אותו', hints: ['שומעים את הצפצופים? השלט רועד יותר כשמתקרבים.', 'הוא מפחד מגדולים. מי הכי קטנה במשפחה?', `מחליפים לשי עם ${kb() ? 'Tab' : 'LB או RB'}, והולכים איתה לפילפילון.`] },
+    { when: () => !F('tickle_made') && !Q.has('tickle'), at: () => (Q.has('feather') && Q.has('stick') ? { x: CLAM.x, z: CLAM.z } : !Q.has('feather') ? { x: SAND.x, z: SAND.z } : { x: 34, z: shoreZ(34) + 4 }), goal: () => (Q.has('feather') && Q.has('stick') ? `🎒 חברו את הנוצה והמקל (${kb() ? 'I' : 'LT'} פותח את התיק)` : '🦪 הצדפה הענקית בשונית מחכה למשהו'), hints: ['הצדפה בשונית אוהבת דגדוגים. במה מדגדגים?', 'נוצה! יש ערימת חול שפילפילון יכול להתיז עליה, ומקל סחף על החוף.', `כשיש נוצה ומקל, פותחים את התיק (${kb() ? 'I' : 'LT'}) ומחברים אותם.`] },
+    { when: () => !Q.has('pearl') && !F('pearl_given'), at: { x: CLAM.x, z: CLAM.z }, goal: '🦪 דגדגו את הצדפה הענקית בשונית', hints: ['הצדפה בשונית, מתחת למים.', 'צוללים אליה עם מקל הדגדוג.', 'כשהיא צוחקת היא נפתחת לכמה שניות. מהר לתפוס את הפנינה!'] },
+    { when: () => !F('spark1'), at: { x: OCTO_AT.x, z: OCTO_AT.z }, goal: '🐙 הביאו את הפנינה לשמונה התמנון', hints: ['שמונה גר בספינה הטבועה.', 'הספינה בשונית, בצד ימין, עמוק.', 'עוקבים אחרי הקונכייה עם הפנינה ולא מורידים ממנה את העיניים.'] },
+    { when: () => !F('boat_fixed'), at: { x: BOAT.x, z: BOAT.z }, goal: '🛶 תקנו את הסירה עם המדחף', hints: ['הסירה על החוף, בצד שמאל.', 'עם המדחף בתיק, ניגשים לסירה.', 'שומרים על הבועה באמצע עד שהפס מתמלא.'] },
     { when: () => true, goal: '🗺️ פרק 2 בדרך! בינתיים, האי כולו שלכם', hints: ['כל הכבוד! פרק 2 עוד נבנה.', 'בינתיים אפשר לשוט, לצלול, ולבקר בשוק.', 'נתראה בכפר, אצל סבא!'] },
   ];
   const stepNow = () => STEPS.find((s) => s.when());
@@ -473,5 +488,6 @@ export function initChapter1(o) {
   }
   // without Mom's mask you cannot go deep (the reef waits until the diving lesson)
   const canDeep = () => Q.has('mask') || F('lesson');
-  return { update, canDeep, flySpark, setHintNext: (f) => { hintNext = f; }, busy: () => !!MG, debug: { raft, pickups, STEPS, stepNow, hint, rings, P, C, mg: () => MG } };
+  const target = (from) => { if (F('boat_fixed')) return null; const s = stepNow(); if (!s || !s.at) return null; try { return typeof s.at === 'function' ? s.at(from) : s.at; } catch (e) { return null; } };
+  return { update, canDeep, flySpark, target, setHintNext: (f) => { hintNext = f; }, busy: () => !!MG, debug: { raft, pickups, STEPS, stepNow, hint, rings, P, C, mg: () => MG } };
 }

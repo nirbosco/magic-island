@@ -65,15 +65,16 @@ export function initVehicles(o) {
   add('boat', 'boat', 6.2, BOAT_FIX, -37, offshore(-37), Math.PI, { driver: { x: 0, y: 0.45, z: -1.7 }, passenger: { x: 0, y: 0.45, z: 0.2 } });
   add('tuk', 'tuktuk', 3.6, TUK_FIX, 12, shoreZ(12) + 9, 0.3, { driver: { x: 0, y: 0.3, z: 0.45 }, passenger: { x: 0, y: 0.35, z: -0.8 } });
   // Gal's motorbike: fast, leans into the turns, and pops a little wheelie when it takes off
-  add('moto', 'w2-motorbike', 2.1, Math.PI / 2, 19, shoreZ(19) + 11, 0.6, { driver: { x: 0, y: 0.72, z: -0.2 } });
+  add('moto', 'w2-motorbike', 2.1, Math.PI / 2, 19, shoreZ(19) + 11, 0.6, { driver: { x: 0, y: 0.95, z: -0.5 } });
 
   // ---------- getting in and out ----------
   function enter(k, v, seat) {
     k.vehicle = v; k.seat = seat; v[seat] = k;
     k.mode = 'idle'; k.speed = 0; k.action = 0; k.airborne = false; k.swim = false; k.climb = null; k.crouch = false; k.fy = undefined;
     if (k.ringMesh) k.ringMesh.visible = false;
-    play(k, v.type === 'moto' && k.clips.bike ? 'bike' : k.clips.sit && v.type !== 'boat' ? 'sit' : 'idle', 0.2);
-    if (v.type === 'moto') { v.wheelie = 0.5; game.sfx && game.sfx.honk(); }
+    // on the motorbike the kid sits astride the seat (the old riding clip looked like standing on the pegs)
+    play(k, k.clips.sit && v.type !== 'boat' ? 'sit' : 'idle', 0.2);
+    if (v.type === 'moto') { v.wheelie = 0.5; v.air = false; v.vy = 0; v.flip = 0; v.spin = 0; game.sfx && game.sfx.honk(); }
     game.sfx && game.sfx.open();
     // the kid who is just tagging along hops into the back of the tuk-tuk too
     if (seat === 'driver' && v.type === 'tuk' && !v.passenger) {
@@ -99,7 +100,8 @@ export function initVehicles(o) {
   // called from the player loop for a kid who sits in a vehicle; returns true when it handled the kid
   function control(k, s, fwd, right, dt) {
     const v = k.vehicle; if (!v) return false;
-    if (s.xPressed || s.bPressed) { if (!(race.active && race.racers.some((r) => r.k === k))) { leave(k); return true; } }
+    // B gets off; X too, except on the motorbike where X is a trick
+    if (s.bPressed || (s.xPressed && v.type !== 'moto')) { if (!(race.active && race.racers.some((r) => r.k === k)) && !v.air) { leave(k); return true; } }
     if (k.seat !== 'driver') return true;
     const mx = s.move.x, my = s.move.y, mag = Math.min(1, Math.hypot(mx, my));
     const max = (v.type === 'boat' ? 10 : v.type === 'moto' ? 12.5 : 8.5) * (s.rt ? 1.25 : 1) * (v.boost > 0 ? 1.6 : 1);
@@ -113,7 +115,14 @@ export function initVehicles(o) {
       v.lean = (v.lean || 0) + (Math.max(-1, Math.min(1, a * 1.5)) * Math.min(1, v.speed / 8) - (v.lean || 0)) * Math.min(1, dt * 5);
       v.speed += (max * mag * (1 - Math.min(0.5, Math.abs(a) / 3)) - v.speed) * Math.min(1, dt * 1.6);
     } else { v.speed += (0 - v.speed) * Math.min(1, dt * (v.type === 'boat' ? 0.8 : 2.5)); v.lean = (v.lean || 0) * Math.max(0, 1 - dt * 4); }
-    if (s.aPressed && v.honk <= 0) { v.honk = 0.6; game.sfx && game.sfx.honk(); input.rumble(k.player, 0.3, 120); }
+    if (v.type === 'moto') {
+      // A: jump. In the air, X does a backflip and Y a full spin; land it for a shell. On the ground X pops a wheelie, Y honks
+      if (s.aPressed && !v.air) { v.air = true; v.vy = 6.2 + Math.min(3, v.speed * 0.18); v.flip = 0; v.spin = 0; v.trick = 0; input.rumble(k.player, 0.35, 100); game.sfx && game.sfx.jump && game.sfx.jump(); }
+      else if (s.xPressed && v.air && !v.flipT) { v.flipT = 0.75; v.trick++; }
+      else if (s.yPressed && v.air && !v.spinT) { v.spinT = 0.7; v.trick++; }
+      else if (s.xPressed && !v.air) { v.wheelie = 1.3; }
+      else if (s.yPressed && !v.air && v.honk <= 0) { v.honk = 0.6; game.sfx && game.sfx.honk(); input.rumble(k.player, 0.3, 120); }
+    } else if (s.aPressed && v.honk <= 0) { v.honk = 0.6; game.sfx && game.sfx.honk(); input.rumble(k.player, 0.3, 120); }
     k.speed = v.speed; k.heading = v.heading; // the follow camera swings in behind
     return true;
   }
@@ -144,8 +153,26 @@ export function initVehicles(o) {
         const pitch = Math.atan2(v.pos.y - ahead, 1.2);
         if (v.type === 'moto') {
           v.wheelie = Math.max(0, (v.wheelie || 0) - dt);
-          const pop = v.driver && v.speed > 4 ? Math.sin(Math.min(1, v.wheelie * 2) * Math.PI) * 0.35 : 0;
-          v.holder.rotation.set(0, 0, 0); v.holder.rotateY(v.heading); v.holder.rotateX(pitch - pop); v.holder.rotateZ(-(v.lean || 0) * 0.45);
+          const pop = v.driver && v.speed > 2.5 ? Math.sin(Math.min(1, v.wheelie / 1.3) * Math.PI) * (v.wheelie > 0.5 ? 0.5 : 0.35) : 0;
+          // flying: rise and fall, the tricks turn the whole bike, and a clean landing earns a shell
+          const g = v.pos.y;
+          if (v.air) {
+            v.airY = (v.airY ?? g) + v.vy * dt; v.vy -= 15 * dt;
+            if (v.flipT > 0) { v.flipT = Math.max(0, v.flipT - dt); v.flip = (1 - v.flipT / 0.75) * Math.PI * 2; }
+            if (v.spinT > 0) { v.spinT = Math.max(0, v.spinT - dt); v.spin = (1 - v.spinT / 0.7) * Math.PI * 2; }
+            if (v.airY <= g && v.vy < 0) {
+              v.air = false; v.airY = null; v.vy = 0;
+              const clean = !v.flipT && !v.spinT;
+              const k = v.driver;
+              if (k && k.player >= 0) {
+                input.rumble(k.player, clean ? 0.45 : 0.8, 160);
+                if (v.trick && clean) { game.toast && game.toast(v.trick > 1 ? '🤩 קומבו! שני פעלולים' : '🤸 פעלול!', 1300); game.addShells && game.addShells(k.player, v.trick); game.sfx && game.sfx.right && game.sfx.right(); }
+                else if (v.trick) { game.toast && game.toast('😅 כמעט! צריך לסיים את הפעלול לפני הנחיתה', 1500); v.speed *= 0.4; }
+              }
+              v.flip = 0; v.spin = 0; v.flipT = 0; v.spinT = 0; v.trick = 0; v.wheelie = 0.4;
+            } else v.pos.y = v.airY;
+          }
+          v.holder.rotation.set(0, 0, 0); v.holder.rotateY(v.heading + (v.spin || 0)); v.holder.rotateX((v.air ? -0.12 : pitch) - pop - (v.flip || 0)); v.holder.rotateZ(-(v.lean || 0) * 0.45);
         } else v.holder.rotation.set(pitch, v.heading, Math.sin(t * 18) * Math.min(0.015, Math.abs(v.speed) * 0.002));
       }
       v.holder.updateMatrixWorld(true);
@@ -153,6 +180,8 @@ export function initVehicles(o) {
         const k = v[seat]; if (!k) continue;
         tmp.copy(spot(v, v.seats[seat]));
         k.holder.position.copy(tmp); k.holder.quaternion.copy(v.holder.quaternion); k.heading = v.heading; k.fy = tmp.y;
+        // the seated clip faces the other way: on the motorbike turn the rider round to face the handlebars
+        if (v.type === 'moto' && k.clips.sit && k.current === k.clips.sit) k.holder.rotateY(Math.PI);
         if ((k.clips.sit && k.current === k.clips.sit) || (k.clips.bike && k.current === k.clips.bike)) {
           k.hips = k.hips || k.holder.getObjectByName('Hips');
           if (k.hips) { k.holder.updateMatrixWorld(true); const hy = k.hips.getWorldPosition(tmp2).y - k.holder.position.y; k.holder.position.y = tmp.y - hy + 0.1; }

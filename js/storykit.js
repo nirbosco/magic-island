@@ -68,7 +68,7 @@ export function storyKit(o) {
       const b = new THREE.Box3().setFromObject(m), s = b.getSize(new THREE.Vector3());
       const k = size / (by === 'height' ? s.y : Math.max(s.x, s.z)); m.scale.setScalar(k);
       const c = b.getCenter(new THREE.Vector3()); m.position.set(-c.x * k, -b.min.y * k, -c.z * k);
-      const grp = new THREE.Group(); grp.add(m); return grp;
+      const grp = new THREE.Group(); grp.add(m); grp.userData.file = file; return grp;
     });
   }
   // a rigged character with named clips: { idle, walk, wave, talk, ... } picked by name fragments
@@ -153,7 +153,9 @@ export function storyKit(o) {
       const i = steps.indexOf(s); const l = level[i] = Math.min(2, (level[i] ?? -1) + 1);
       Q.talk(k, DAD, [{ who: 'dad', text: `📞 ${s.hints[l]}`, voice: null }]); return true;
     };
-    return { goal, hint, now };
+    // where the current step happens (steps may carry at: {x, z} or at(from) => {x, z})
+    const target = (from) => { if (!on()) return null; const s = now(); if (!s || !s.at) return null; try { return typeof s.at === 'function' ? s.at(from) : s.at; } catch (e) { return null; } };
+    return { goal, hint, now, target };
   }
   // flags that count up (how many pages found, etc.)
   const count = (f) => Q.S.flags[f] || 0;

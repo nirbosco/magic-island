@@ -76,7 +76,7 @@ export function initMenu(o) {
   const hasPad = () => (navigator.getGamepads ? Array.from(navigator.getGamepads()) : []).some(Boolean);
   const isXbox = /Xbox/i.test(navigator.userAgent);
   const S = { on: false, ctrl: isXbox ? 'pad' : saved.ctrl || (hasPad() ? 'pad' : 'kbm'), count: saved.count || 1, pick: saved.pick || ['gal', 'or'], focus: [1, 0], preview: [{}, {}], msg: ['', ''], rep: [0, 0] };
-  const ROWS = [['count', 'kid', 'head', 'hat', 'back', 'pet', 'ctrl', 'sound', 'films', 'fresh', 'go'], ['kid', 'head', 'hat', 'back', 'pet', 'go']];
+  const ROWS = [['kid', 'head', 'hat', 'back', 'pet'], ['kid', 'head', 'hat', 'back', 'pet']];
   const kidObj = (id) => kids.find((k) => k.name === `kid-${id}`);
   const shellsOf = (id) => (game.kidShells ? game.kidShells(id) : 0);
 
@@ -88,25 +88,27 @@ export function initMenu(o) {
   function render() {
     const players = S.count;
     let h = `<div class="veil"></div><div class="sparks">${SPARKS}</div><div class="logo"><span class="star" style="top:1vh;right:calc(50% - 30vh)">✨</span><b>האי הקסום</b><span class="star" style="top:6vh;left:calc(50% - 29vh);animation-delay:.8s">⭐</span><small>ההרפתקה של גל, אור ושי</small></div>
-      <div class="count">${[1, 2].map((n) => `<button class="btn ${S.count === n ? 'sel' : ''} ${S.focus[0] === 0 && n === S.count ? 'focus' : ''}" data-count="${n}" style="--fc:${COLORS[0]}">${n === 1 ? '👤 שחקן אחד' : '👥 שני שחקנים'}</button>`).join('')}</div>`;
+      <div class="count">${[1, 2].map((n) => `<button class="btn ${S.count === n ? 'sel' : ''} " data-count="${n}" style="--fc:${COLORS[0]}">${n === 1 ? '👤 שחקן אחד' : '👥 שני שחקנים'}</button>`).join('')}</div>`;
     for (let i = 0; i < players; i++) {
       const id = S.pick[i], kd = KIDS.find((x) => x.id === id), fr = ROWS[i][S.focus[i]];
       const of = outfit(i);
       h += `<div class="panel p${i}" style="--pc:${COLORS[i]}"><h2>שחקן ${i + 1} · ${who(i)}</h2>
-        <div class="row kidrow ${fr === 'kid' ? 'focus' : ''}"><button class="arrow" data-p="${i}" data-row="kid" data-d="-1">›</button><div class="mid"><img src="${kd.face}" alt=""><b>${kd.name}</b></div><button class="arrow" data-p="${i}" data-row="kid" data-d="1">‹</button></div>
+        <div class="row kidrow ${fr === 'kid' ? 'focus' : ''}"><button class="arrow" data-p="${i}" data-row="kid" data-d="-1">▶</button><div class="mid"><img src="${kd.face}" alt=""><b>${kd.name}</b></div><button class="arrow" data-p="${i}" data-row="kid" data-d="1">◀</button></div>
         <div class="shells">🐚 ${shellsOf(id)} צדפים</div>`;
       for (const slot of SLOTS) {
         const it = itemOf(slot.id, of[slot.id]); const owned = it.price === 0 || W[id].owned.includes(`${slot.id}:${it.id}`);
-        h += `<div class="row ${fr === slot.id ? 'focus' : ''}"><button class="arrow" data-p="${i}" data-row="${slot.id}" data-d="-1">›</button><div class="mid"><small>${slot.name}</small><b class="${owned ? '' : 'lock'}">${owned ? it.name : `🔒 ${it.name} · 🐚 ${it.price}`}</b></div><button class="arrow" data-p="${i}" data-row="${slot.id}" data-d="1">‹</button></div>`;
+        h += `<div class="row ${fr === slot.id ? 'focus' : ''}"><button class="arrow" data-p="${i}" data-row="${slot.id}" data-d="-1">▶</button><div class="mid"><small>${slot.name}</small><b class="${owned ? '' : 'lock'}">${owned ? it.name : `🔒 ${it.name} · 🐚 ${it.price}`}</b></div><button class="arrow" data-p="${i}" data-row="${slot.id}" data-d="1">◀</button></div>`;
       }
       h += `<div class="msg">${S.msg[i] || ''}</div></div>`;
     }
     const f0 = ROWS[0][S.focus[0]];
-    h += `<div class="help">${S.ctrl === 'kbm' ? 'לוחצים על החיצים בעכבר · Enter להתחיל' : '<i class="g">⬆⬇</i> לבחור שורה · <i class="g">⬅➡</i> להחליף · <i class="g" style="background:#2fb24a">A</i> להתחיל · <i class="g" style="background:#e5534b">B</i> לבטל · <i class="g">LB RB</i> ילד אחר'}</div>
-      <div class="bottom"><button class="btn snd ${f0 === 'ctrl' ? 'focus' : ''}" data-act="ctrl" style="--fc:${COLORS[0]}">${S.ctrl === 'kbm' ? '⌨️🖱️ מקלדת ועכבר' : '🎮 שלטים'}</button><button class="btn snd ${f0 === 'sound' ? 'focus' : ''}" data-act="sound" style="--fc:${COLORS[0]}">${isMuted() ? '🔇 קול כבוי' : '🔊 קול דולק'}</button>
-      <button class="btn snd ${f0 === 'films' ? 'focus' : ''}" data-act="films" style="--fc:${COLORS[0]}">🎬 הסרטים</button>
-      <button class="btn snd ${f0 === 'fresh' ? 'focus' : ''} ${S.fresh ? 'warn' : ''}" data-act="fresh" style="--fc:${COLORS[0]}">${S.fresh ? '⚠️ לחצו שוב: הכול יימחק' : '✨ משחק חדש'}</button>
-      <button class="btn go ${f0 === 'go' ? 'focus' : ''}" data-act="go" style="--fc:${COLORS[0]}"><span class="a">A</span>${hasSave() ? 'ממשיכים מאיפה שעצרנו' : 'יאללה לשחק!'}</button></div>`;
+    const G = (t, c) => (S.ctrl === 'kbm' ? '' : `<i class="g" style="background:${c}">${t}</i>`);
+    const K = (t) => (S.ctrl === 'kbm' ? `<i class="g">${t}</i>` : '');
+    h += `<div class="help">${S.ctrl === 'kbm' ? 'לוחצים בעכבר על ▶ ◀ כדי להחליף · Enter להתחיל' : '<i class="g">⬆⬇</i> לבחור שורה · <i class="g">⬅➡</i> להחליף · <i class="g">LB RB</i> ילד אחר · <i class="g" style="background:#e5534b">B</i> לבטל'}${S.count === 1 ? ' · שחקן שני? לוחצים A בשלט השני' : ' · B בשלט השני: שחקן 2 יוצא'}</div>
+      <div class="bottom"><button class="btn snd" data-act="sound" style="--fc:${COLORS[0]}">${G('X', '#3d8bff')}${K('N')} ${isMuted() ? '🔇 קול כבוי' : '🔊 קול דולק'}</button>
+      <button class="btn snd" data-act="films" style="--fc:${COLORS[0]}">${G('Y', '#e8b923')}${K('F')} 🎬 הסרטים</button>
+      <button class="btn snd ${S.fresh ? 'warn' : ''}" data-act="fresh" style="--fc:${COLORS[0]}">${G('⧉', '#666')}${K('Del')} ${S.fresh ? '⚠️ לחצו שוב: הכול יימחק' : '✨ משחק חדש'}</button>
+      <button class="btn go focus" data-act="go" style="--fc:${COLORS[0]}"><span class="a">${S.ctrl === 'kbm' ? 'Enter' : 'A'}</span>${hasSave() ? 'ממשיכים מאיפה שעצרנו' : 'יאללה לשחק!'}</button></div>`;
     root.innerHTML = h;
   }
   root.addEventListener('click', (e) => {
@@ -114,7 +116,6 @@ export function initMenu(o) {
     if (b.dataset.count) { setCount(+b.dataset.count); }
     else if (b.dataset.row) { const i = +b.dataset.p; S.focus[i] = ROWS[i].indexOf(b.dataset.row); change(i, +b.dataset.d); }
     else if (b.dataset.act === 'sound') { toggleMute(); render(); }
-    else if (b.dataset.act === 'ctrl') setCtrl(S.ctrl === 'kbm' ? 'pad' : 'kbm');
     else if (b.dataset.act === 'go') start();
     else if (b.dataset.act === 'fresh') fresh();
     else if (b.dataset.act === 'films') { o.openFilms && o.openFilms(); }
@@ -134,7 +135,8 @@ export function initMenu(o) {
     if (S.ctrl === 'kbm') return i === 0 ? 'מקלדת ועכבר' : hasPad() ? 'שלט' : 'חצים ו-Enter';
     return hasPad() ? `שלט ${i + 1}` : i === 0 ? 'WASD ורווח' : 'חצים ו-Enter';
   }
-  function setCtrl(c) { S.ctrl = c; input.mode = c; game.sfx && game.sfx.open(); render(); }
+  // keyboard shortcuts on the home screen: Enter starts, F films, Delete a new game
+  addEventListener('keydown', (e) => { if (!S.on || (o.filmsOpen && o.filmsOpen())) return; if (e.code === 'Enter' || e.code === 'NumpadEnter') { e.preventDefault(); start(); } else if (e.code === 'KeyF') o.openFilms && o.openFilms(); else if (e.code === 'Delete') fresh(); });
   function setCount(n) { S.count = n; if (n === 2 && S.pick[1] === S.pick[0]) S.pick[1] = KIDS.find((k) => k.id !== S.pick[0]).id; stage(); redressAll(); render(); }
   function change(i, d) {
     const row = ROWS[i][S.focus[i]];
@@ -214,9 +216,13 @@ export function initMenu(o) {
   function update(dt) {
     if (!S.on) return;
     // whichever device is really being used wins: a controller press on a keyboard setup (or the other way round) switches it
-    const IC = input.constructor, now = performance.now();
-    if (S.ctrl === 'kbm' && IC.lastPad && now - IC.lastPad < 60 && !(IC.lastKey && now - IC.lastKey < 2500) && S.count === 1) setCtrl('pad');
-    else if (S.ctrl === 'pad' && !hasPad() && IC.lastKey && now - IC.lastKey < 60) setCtrl('kbm');
+    // the keyboard or the controller: whichever is really being used (the input decides each frame)
+    if (S.ctrl !== input.mode) { S.ctrl = input.mode; render(); }
+    // the first player's shortcut buttons: X sound, Y films, View new game; keyboard N, F, Delete
+    const p0 = input.players[0];
+    if (p0 && p0.xPressed) { toggleMute(); render(); }
+    if (p0 && p0.yPressed) { o.openFilms && o.openFilms(); return; }
+    if (p0 && p0.viewPressed) fresh();
     for (let i = 0; i < 2; i++) {
       const s = input.players[i]; if (!s || !s.connected) continue;
       if (i >= S.count) { if (i === 1 && (s.aPressed || s.startPressed) && S.count === 1) { setCount(2); game.sfx && game.sfx.right(); } continue; }
@@ -234,19 +240,13 @@ export function initMenu(o) {
       if (s.aPressed) {
         const row = ROWS[i][S.focus[i]];
         if (buy(i)) continue;
-        if (row === 'sound') { toggleMute(); render(); }
-        else if (row === 'ctrl') setCtrl(S.ctrl === 'kbm' ? 'pad' : 'kbm');
-        else if (row === 'count') setCount(S.count === 1 ? 2 : 1);
-        else if (row === 'fresh') fresh();
-        else if (row === 'films') { o.openFilms && o.openFilms(); }
-        else { start(); return; }
+        start(); return;
       }
       if (s.startPressed) { start(); return; }
     }
   }
 
   function open() {
-    input.mode = S.ctrl;
     S.on = true; root.classList.add('on'); document.body.classList.add('in-home'); homeBtn.style.display = 'none';
     S.focus = [ROWS[0].indexOf('kid'), 0]; S.preview = [{}, {}]; S.msg = ['', '']; HOLD.fill(0); HOLDX.fill(0);
     // swallow the press that opened the menu, so it doesn't start the game right away

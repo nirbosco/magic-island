@@ -14,7 +14,9 @@ import { plantField, flowerField } from './plants.js';
 import { grassField } from './grass.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { Input, mouse } from './input.js';
-import { addSurface, floorAt, blockedAt, STEP } from './surfaces.js';
+import { addSurface as addSurface0, floorAt, blockedAt, STEP } from './surfaces.js';
+// a building you can walk on (stairs, decks) keeps its own walls; mark it so it never also becomes a solid block
+const addSurface = (h, s) => { h.userData.surface = true; return addSurface0(h, s); };
 import { createMinimap } from './minimap.js';
 import { initBuilding } from './build.js';
 import { initVehicles } from './vehicles.js';
@@ -37,6 +39,7 @@ import { initChapter7 } from './chapter7.js';
 import { initMedia } from './media.js';
 
 const solids = []; // {x,z,r} things the kids bump into
+window.__solids = solids;
 let building = null, minimap = null, vehicles = null, wardrobe = null, menu = null, village = null, sea = null, media = null;
 let playerCount = 2; // set on the home screen: a player past this number never joins by accident
 const climbs = []; // vine-covered rock pillars the kids can climb
@@ -1153,6 +1156,7 @@ function model(name, { size, by = 'height', x, z, y = null, rot = 0, onLoad }) {
     holder.add(root);
     holder.position.set(x, y === null ? heightAt(x, z) : y, z);
     holder.rotation.y = rot;
+    holder.userData.file = name;
     scene.add(holder);
     onLoad && onLoad(holder);
   }, undefined, () => console.warn('model missing', name));
@@ -1865,8 +1869,67 @@ function pushOut(p, r) {
   for (const o of solids) {
     if (o.top !== undefined && p.y > o.top - 0.4) continue; // standing on top of it
     const dx = p.x - o.x, dz = p.z - o.z, d = Math.hypot(dx, dz), m = r + o.r;
-    if (d < m && d > 0.0001) { p.x = o.x + dx / d * m; p.z = o.z + dz / d * m; }
+    if (d < m) { const ux = d > 0.0001 ? dx / d : 1, uz = d > 0.0001 ? dz / d : 0; p.x = o.x + ux * m; p.z = o.z + uz * m; }
   }
+}
+// buildings the kids may not walk through: huts, town houses, the lighthouse, parked tuk-tuks, big tree trunks.
+// Each one placed in the world gets a row of round blockers covering its footprint (found once, after it appears).
+const SOLID_FILES = /^(hut|h-[a-z0-9-]+|tuktuk|bigtree|w4-crystal)$/;
+function solidScan() {
+  const stack = [...scene.children];
+  while (stack.length) {
+    const o = stack.pop();
+    if (!o.visible) continue;
+    if (o.userData.region || (o.isGroup && !o.userData.file && o.children.length && o.children.length < 400)) stack.push(...o.children);
+    const f = o.userData.file;
+    if (!f || o.userData.solidDone || o.userData.surface || !SOLID_FILES.test(f)) continue;
+    o.userData.solidDone = true;
+    // the footprint in the building's own frame (unrotated), then rotated back into the world
+    const ry = o.rotation.y; o.rotation.y = 0; o.updateMatrixWorld(true);
+    const b = new THREE.Box3().setFromObject(o); o.rotation.y = ry; o.updateMatrixWorld(true);
+    if (b.isEmpty()) continue;
+    const cx = (b.min.x + b.max.x) / 2, cz = (b.min.z + b.max.z) / 2;
+    let w = (b.max.x - b.min.x) * 0.42, d = (b.max.z - b.min.z) * 0.42;
+    if (f === 'bigtree') { w = d = Math.min(w, d) * 0.22; }
+    const r = Math.max(0.4, Math.min(w, d)), long = Math.max(w, d), alongX = w >= d;
+    const n = Math.max(1, Math.round(long / r));
+    const wp = new THREE.Vector3();
+    for (let i = 0; i < n; i++) {
+      const t = n === 1 ? 0 : -long + r + (2 * (long - r) * i) / (n - 1);
+      const lx = alongX ? t : 0, lz = alongX ? 0 : t;
+      // local offset from the group's origin, turned by its rotation
+      const ox = cx - o.position.x + lx, oz = cz - o.position.z + lz;
+      wp.set(o.position.x + ox * Math.cos(ry) + oz * Math.sin(ry), 0, o.position.z - ox * Math.sin(ry) + oz * Math.cos(ry));
+      if (o.parent && o.parent !== scene) o.parent.localToWorld(wp);
+      solids.push({ x: wp.x, z: wp.z, r, file: f });
+    }
+  }
+}
+window.__solidScan = solidScan;
+// a kid wedged inside something (a wall, a rock, a stilt hut) is lifted out to the nearest free spot
+function inSolid(x, z, r = 0.3) { return solids.some((o) => o.top === undefined && Math.hypot(x - o.x, z - o.z) < o.r + r - 0.05); }
+function freeSpot(k) {
+  const p = k.holder.position, feet = k.fy ?? p.y;
+  for (let rad = 0.8; rad < 12; rad += 0.6) {
+    for (let a = 0; a < 16; a++) {
+      const x = p.x + Math.sin(a / 16 * Math.PI * 2 + k.heading + Math.PI) * rad, z = p.z + Math.cos(a / 16 * Math.PI * 2 + k.heading + Math.PI) * rad;
+      if (inSolid(x, z, 0.4) || blockedAt(x, z, groundAt(x, z, feet)) || heightAt(x, z) < -0.55 && !k.swim) continue;
+      if (!inWorld(x, z) || Math.abs(groundAt(x, z, feet + 0.4) - feet) > 2.5) continue;
+      return { x, z };
+    }
+  }
+  return null;
+}
+function unstick(k, s, mag, dt, moved) {
+  const p = k.holder.position;
+  const wedged = blockedAt(p.x, p.z, k.fy ?? p.y) || inSolid(p.x, p.z, 0.25);
+  const trying = mag > 0.5 && !moved && !k.airborne && !k.climb && !k.vehicle && k.action <= 0;
+  k.stuckT = wedged ? (k.stuckT || 0) + dt * 2 : trying ? (k.stuckT || 0) + dt : 0;
+  if (k.stuckT < 1.4) return;
+  k.stuckT = 0;
+  const f = freeSpot(k); if (!f) return;
+  p.x = f.x; p.z = f.z; k.fy = groundAt(f.x, f.z, (k.fy ?? p.y) + 0.4); p.y = k.fy; k.airborne = false; k.vy = 0;
+  game && game.toast && game.toast('🪄 אופס! יצאנו משם', 1400);
 }
 const JUMP_V = 5.0, GRAV = 13;
 // ---------- swimming and diving ----------
@@ -1881,7 +1944,7 @@ function swimStep(k, s, p, dt, bm) {
     if (k.swim && clockT - (k.diveTipT ?? -99) > 30 && (k.dive || 0) < 0.1) {
       k.diveTipT = clockT;
       const kb = input.mode === 'kbm' && k.player === 0;
-      game.toast(kb ? '🤿 מחזיקים <b>C</b> כדי לצלול · <b>רווח</b> כדי לעלות' : '🤿 מחזיקים <b style="color:#e5534b">B</b> כדי לצלול · <b style="color:#2fb24a">A</b> כדי לעלות', 4200);
+      game.toast(kb ? '🤿 לוחצים <b>C</b> כדי לצלול · <b>רווח</b> למעלה' : '🤿 לוחצים <b style="color:#e5534b">B</b> כדי לצלול · <b style="color:#2fb24a">A</b> למעלה', 3600);
     }
   } else if (!deep && k.swim) { k.swim = false; k.dive = 0; k.holder.rotation.x = 0; }
   if (!k.swim) return;
@@ -1891,15 +1954,21 @@ function swimStep(k, s, p, dt, bm) {
   if (k.headB) { const hy = k.headB.getWorldPosition(tmpV).y - k.holder.position.y; k.headRel = k.headRel === undefined ? hy : k.headRel + (hy - k.headRel) * Math.min(1, dt * 4); }
   const headRel = k.headRel ?? (KID_H[k.name] || 1.3) * 0.85;
   const wave = Math.sin(clockT * 1.6 + p.x * 0.3) * 0.05;
-  const surfaceY = 0.1 + wave - headRel;
+  // the face and shoulders stay clearly above the water line (a kid swimming with only the hat showing looked lost)
+  const surfaceY = 0.34 + wave - headRel;
   // B: dive, A: up. Near the top you float back to the surface on your own
   const vin = bm ? 0 : (s.b ? 1 : 0) - (s.a ? 1 : 0);
   let maxDive = Math.max(0, surfaceY - floorY - 0.35);
   // deep water waits for Mom's diving mask
   if (typeof ch1 !== 'undefined' && !ch1.canDeep() && maxDive > 1.2) { maxDive = 1.2; if (k.dive > 1.1 && clockT - (k.maskTipT ?? -99) > 20) { k.maskTipT = clockT; game.toast('🤿 בלי מסכה אי אפשר לצלול עמוק. אמא בלגונה יכולה לעזור', 3000); } }
-  if (s.bPressed && !k.dive) { k.dive = 0.05; play(k, 'swim', 0.2); bubbles(p, 6); input.rumble(k.player, 0.15, 60); }
-  k.dive = Math.max(0, Math.min(maxDive, (k.dive || 0) + vin * 2.4 * dt));
-  if (!vin && k.dive > 0 && k.dive < 0.8) k.dive = Math.max(0, k.dive - dt * 1.2);
+  // a tap of B is a real dive: the kid heads down to a comfortable depth by itself. Under the water A and B steer
+  // up and down; letting go keeps the depth (no sinking, no popping up). Close to the top, A brings the kid up for air.
+  if (s.bPressed && !k.dive) { k.diveTo = Math.min(maxDive, 1.8); k.dive = 0.05; play(k, 'swim', 0.2); bubbles(p, 6); splash(p); input.rumble(k.player, 0.15, 60); }
+  if (vin) k.diveTo = null;
+  if (k.diveTo != null && k.dive < k.diveTo) k.dive = Math.min(k.diveTo, k.dive + 2.2 * dt);
+  else k.dive = Math.max(0, Math.min(maxDive, (k.dive || 0) + vin * 2.4 * dt));
+  if (k.diveTo != null && k.dive >= k.diveTo - 0.02) k.diveTo = null;
+  if (!vin && k.diveTo == null && k.dive > 0 && k.dive < 0.45) k.dive = Math.max(0, k.dive - dt * 1.2);
   if (k.dive > 0.3 && Math.random() < dt * 3) bubbles(k.headB ? k.headB.getWorldPosition(new THREE.Vector3()) : p.clone().setY(p.y + 1), 1);
   const target = surfaceY - k.dive;
   k.fy = k.fy === undefined ? target : k.fy + (target - k.fy) * Math.min(1, dt * 6);
@@ -1930,7 +1999,8 @@ function updateWater(dt, t) {
   for (let i = bubbleList.length - 1; i >= 0; i--) { const B = bubbleList[i]; B.m.position.y += B.v * dt; B.m.position.x += Math.sin(t * 6 + B.ph) * dt * 0.2; if (B.m.position.y > -0.02) { scene.remove(B.m); bubbleList.splice(i, 1); } }
   // a diving kid lies flat to swim, and stands up again near the surface
   for (const k of kids) {
-    const want = k.swim && k.dive > 0.5 && k.speed > 0.6 ? 1.15 : 0;
+    // under the water the body lies flat to swim and floats tilted when resting; at the top it stays upright
+    const want = k.swim && k.dive > 0.5 ? (k.speed > 0.6 ? 1.2 : 0.55) : 0;
     k.swimPitch = (k.swimPitch || 0) + (want - (k.swimPitch || 0)) * Math.min(1, dt * 4);
     if (k.swim || k.swimPitch > 0.01) { k.holder.rotation.order = 'YXZ'; k.holder.rotation.x = k.swimPitch; }
   }
@@ -2001,7 +2071,10 @@ function updatePlayers(dt) {
       else if (Math.abs(nz - p.z) > 1e-4 && walkable(p.x, p.z, p.x, nz, k)) { p.z = nz; k.speed *= 0.92; }
       else { k.speed *= 0.3; k.dashT = 0; }
     }
+    const before = k._px === undefined ? 0 : Math.hypot(p.x - k._px, p.z - k._pz);
     pushOut(p, 0.35);
+    unstick(k, s, mag, dt, before > k.speed * dt * 0.25 + 0.002 || k.speed < 0.2 && mag < 0.5);
+    k._px = p.x; k._pz = p.z;
     // walk into the vines to start climbing
     if (!bm && mag > 0.3 && k.action <= 0 && k.clips.climbup && !k.swim) { const hit = climbFace(p, tx, tz); if (hit) { startClimb(k, hit); continue; } }
     // jump
@@ -2085,9 +2158,6 @@ function updatePlayers(dt) {
     const V = camOf(i);
     // View: tap to change the camera, hold to call your partner over
     if (s.viewHeld > 0.9 && !input.prev[i].regrouped && mode === 'play') { input.prev[i].regrouped = true; regroup(i); }
-    if (!s.view && input.prev[i].viewWas && !input.prev[i].regrouped && mode === 'play') {
-      if (split && i < 2) { views[i].mode = (views[i].mode + 1) % 2; setCamLabel(CAM_MODES[views[i].mode].name); } else setCamMode(camMode + 1);
-    }
     if (!s.view) input.prev[i].regrouped = false;
     input.prev[i].viewWas = s.view;
     let manual = false;
@@ -2145,7 +2215,9 @@ function companion(k, dt) {
   if (leader) {
     const lp = leader.holder.position, dx = lp.x - p.x, dz = lp.z - p.z, d = Math.hypot(dx, dz);
     if (d > keep) { target = d > 8 ? 4.0 : 1.7; k.dir = { x: dx / d, z: dz / d }; const want = Math.atan2(dx, dz); let a = want - k.heading; a = Math.atan2(Math.sin(a), Math.cos(a)); k.heading += a * Math.min(1, dt * 8); }
-    if (d > 30) { p.x = lp.x - 2 - Math.max(0, rank) * 1.5; p.z = lp.z + 1 + Math.max(0, rank); } // never get lost
+    // never get lost, but never follow into the sea either: a kid who stays behind waits on the beach
+    if (d > 30 && !leader.swim && !leader.vehicle && heightAt(lp.x, lp.z) > -0.5) { p.x = lp.x - 2 - Math.max(0, rank) * 1.5; p.z = lp.z + 1 + Math.max(0, rank); }
+    if (leader.swim && d > keep) { target = 0; }
   }
   k.speed += (target - k.speed) * Math.min(1, dt * 5);
   if (k.dir && k.speed > 0.05) {
@@ -2185,6 +2257,9 @@ function updateSplit() {
   resize();
 }
 function followCamera(dt) {
+  // one camera, no modes to pick: behind the kid for one player, both kids in view for two
+  // (the old "facing the kid" view turned the controls around and got kids stuck going in circles)
+  { const n = kids.filter((k) => k.player >= 0 && k.player < 2 && joined[k.player]).length; camMode = n >= 2 ? 2 : 0; }
   updateSplit();
   G.manualT -= dt; views.forEach((v) => { v.manualT -= dt; });
   if (split) {
@@ -2322,6 +2397,7 @@ window.__quest = quest;
 // the story: prologue and chapter 1 in the bay
 let goal1 = null;
 const ch1 = initChapter1({ scene, quest, game, input, kids, joined, heightAt, shoreZ, gltf, creatures, play,
+  canSwim: (x, z) => z > -76 && Math.abs(x) < 64 && !inSolid(x, z, 1.2) && Math.hypot(x + 22, z + 44) > 10 && !boats.some((b) => Math.hypot(x - b.position.x, z - b.position.z) < 6),
   castle: { x: CASTLE_AT.x, y: heightAt(CASTLE_AT.x, CASTLE_AT.z) + 19, z: CASTLE_AT.z }, rumble: (i, s, ms) => input.rumble(i, s, ms), setGoal: (f) => { goal1 = f; } });
 { const busy1 = game.busy; game.busy = (k) => busy1(k) || ch1.busy(); }
 // chapter 2: the village, Grandpa up the river, and the firefly tree
@@ -2360,7 +2436,63 @@ const storyChapters = [ch2, ch3, ch4, ch5, ch6, ch7];
 const doneFlags = ['ch2_done', 'ch3_done', 'ch4_done', 'ch5_done', 'ch6_done', 'game_done'];
 const curChapter = () => storyChapters[Math.max(0, doneFlags.findIndex((f) => !quest.flag(f)))] || storyChapters[storyChapters.length - 1];
 ch1.setHintNext((k) => curChapter().hint(k));
-game.setGoalOverride(() => (goal1 && goal1()) || storyChapters.map((c) => c.goal()).find(Boolean) || (quest.flag('game_done') ? '🏆 האי שלכם! בונים בחצר הטירה, חוקרים ואוספים צדפים' : null));
+// ---------- where to go next: the story's current step, shown as a column of light, an arrow and the map's star ----------
+function storyTarget(from) {
+  if (quest.flag('game_done')) return null;
+  const t = (ch1.target && ch1.target(from)) || (curChapter().target && curChapter().target(from));
+  return t && isFinite(t.x) && isFinite(t.z) ? t : null;
+}
+{ const obj0 = game.objective; game.objective = (from) => { const t = storyTarget(from); if (t) return { x: t.x, z: t.z, text: '' }; return quest.flag('intro') ? null : obj0(from); }; }
+window.__storyTarget = (f) => storyTarget(f);
+const beacon = new THREE.Group();
+{
+  const col = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 1.4, 70, 20, 1, true),
+    new THREE.MeshBasicMaterial({ color: '#ffe27a', transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+  col.position.y = 35; beacon.add(col);
+  const ring = new THREE.Mesh(new THREE.RingGeometry(1.1, 1.5, 40).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ color: '#ffe27a', transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false }));
+  ring.position.y = 0.08; beacon.add(ring); beacon.userData.ring = ring; beacon.userData.col = col;
+  beacon.visible = false; scene.add(beacon);
+}
+const goalArrow = document.createElement('div'); goalArrow.className = 'goalarrow';
+goalArrow.innerHTML = '<i>➤</i><b></b>';
+document.body.appendChild(goalArrow);
+{ const st = document.createElement('style'); st.textContent = `
+.goalarrow{position:fixed;z-index:5;left:0;top:0;transform:translate(-50%,-50%);display:none;align-items:center;gap:.6vh;padding:.8vh 1.4vh;border-radius:3vh;background:rgba(40,24,60,.62);backdrop-filter:blur(6px);color:#ffe27a;font:700 2.4vh Fredoka,Rubik,Arial;pointer-events:none;box-shadow:0 0 2vh rgba(255,226,122,.35)}
+.goalarrow.on{display:flex}
+.goalarrow i{font-style:normal;display:inline-block;font-size:2.8vh;transform:rotate(var(--a,0rad))}
+.goalarrow b{color:#fff;font-weight:700;direction:rtl}
+`; document.head.appendChild(st); }
+const tmpGoal = new THREE.Vector3();
+function updateGuide(dt, t) {
+  const lead = kids.find((k) => k.player === lastActive && joined[k.player]) || kids.find((k) => k.player >= 0);
+  const tgt = mode === 'play' && lead && !document.body.classList.contains('talking') ? storyTarget(lead.holder.position) : null;
+  if (!tgt) { beacon.visible = false; goalArrow.classList.remove('on'); return; }
+  const p = lead.holder.position, d = Math.hypot(tgt.x - p.x, tgt.z - p.z);
+  const gy = Math.max(heightAt(tgt.x, tgt.z), -0.5);
+  beacon.visible = d > 5; beacon.position.set(tgt.x, gy, tgt.z);
+  beacon.userData.ring.scale.setScalar(1 + (t % 1.6) * 0.5); beacon.userData.ring.material.opacity = 0.6 * (1 - (t % 1.6) / 1.6);
+  beacon.userData.col.material.opacity = Math.min(0.24, 0.05 + d / 200);
+  if (d < 5 || split) { goalArrow.classList.remove('on'); return; }
+  // on screen: a tag floating over the spot; off screen: an arrow on the edge pointing the way
+  tmpGoal.set(tgt.x, gy + 2.5, tgt.z).project(camera);
+  const behind = tmpGoal.z > 1;
+  let x = tmpGoal.x, y = tmpGoal.y; if (behind) { x = -x; y = -y; }
+  const inside = !behind && Math.abs(x) < 0.85 && Math.abs(y) < 0.8;
+  let ang;
+  if (inside) ang = Math.PI / 2;
+  else { const m = Math.max(Math.abs(x) / 0.88, Math.abs(y) / 0.78) || 1; x /= m; y /= m; ang = Math.atan2(-y, x); y = Math.max(-0.5, y); }
+  goalArrow.style.left = ((x * 0.5 + 0.5) * innerWidth) + 'px'; goalArrow.style.top = ((-y * 0.5 + 0.5) * innerHeight) + 'px';
+  goalArrow.style.setProperty('--a', ang + 'rad');
+  const txt = `${Math.round(d)} מ׳`; const b = goalArrow.querySelector('b'); if (b.textContent !== txt) b.textContent = txt;
+  goalArrow.classList.add('on');
+}
+// the goal line always says which chapter it belongs to, so the story stands apart from free wandering
+game.setGoalOverride(() => {
+  const g = (goal1 && goal1()) || storyChapters.map((c) => c.goal()).find(Boolean);
+  if (g) return `פרק ${Math.max(1, Math.min(7, quest.chapter() || 1))} · ${g}`;
+  return quest.flag('game_done') ? '🏆 האי שלכם! בונים בחצר הטירה, חוקרים ואוספים צדפים' : null;
+});
 quest.drawBag && quest.drawBag(); // items are registered by the chapters; redraw a saved bag now that they are known
 window.__ch2 = ch2;
 game.bubbles = (p) => bubbles(p, 3);
@@ -2375,10 +2507,10 @@ menu = initMenu({
   isMuted: () => localStorage.getItem('magic-bay-muted') === '1',
   toggleMute: () => toggleMute(),
   openFilms: () => media && media.gallery.show(),
+  filmsOpen: () => !!(media && media.gallery.on),
   onOpen: () => { mode = 'menu'; cinematic = false; joined.fill(false); kids.forEach(refreshRing); },
   onStart: ({ count, pick, ctrl }) => {
     playerCount = count;
-    input.mode = ctrl || 'pad';
     // keyboard and mouse plays best from behind the kid, with the mouse captured
     if (input.mode !== 'kbm') { setCamMode(count === 1 ? 0 : 2); G.manualT = 0; }
     if (input.mode === 'kbm') { setCamMode(0); G.tilt = 0.15; lockMouse(); }
@@ -2473,6 +2605,18 @@ const HINT_PAD = hintEl.innerHTML;
 const HINT_KBM = '<span><b class="k">W A S D</b> הליכה</span><span><b class="k">🖱️</b> להסתכל</span><span><b class="k">רווח</b> קפיצה</span><span><b class="k">קליק</b> לדבר</span><span><b class="k">קליק ימני</b> טריק</span><span><b class="k">Shift</b> לאט</span><span><b class="k">C</b> להתכופף</span><span><b class="k">Tab</b> להחליף ילד</span><span><b class="k">גלגלת</b> זום</span><span><b class="k">M</b> מפה</span><span><b class="k">V</b> מצלמה</span><span><b class="k">N</b> שקט</span>';
 let hintMode = 'pad';
 const lockTip = document.createElement('div'); lockTip.className = 'locktip'; lockTip.innerHTML = '🖱️ לחצו על המסך כדי לשלוט עם העכבר<small>Esc משחרר את העכבר</small>'; document.body.appendChild(lockTip);
+const BTN_C = { A: '#3fb950', B: '#e5534b', X: '#3d8bff', Y: '#f2c14e' };
+function contextKeys(k, kb) {
+  const b = (pad, key, label) => `<span><b ${kb ? 'class="k"' : `style="background:${BTN_C[pad] || '#6b6b7b'}"`}>${kb ? key : pad}</b> ${label}</span>`;
+  const v = k.vehicle;
+  if (v && k.seat !== 'driver') return b('B', 'C', 'לרדת');
+  if (v && v.type === 'moto') return [b('A', 'רווח', 'קפיצה'), b('X', 'קליק', v.air ? 'סלטה' : 'ווילי'), b('Y', 'קליק ימני', v.air ? 'סיבוב' : 'צפירה'), b('B', 'C', 'לרדת')].join('');
+  if (v) return [b('RT', 'Shift', 'מהר יותר'), b('A', 'רווח', 'צפירה'), b('B', 'C', 'לרדת')].join('');
+  if (k.swim && k.dive > 0.3) return [b('A', 'רווח', 'למעלה'), b('B', 'C', 'למטה'), b('🕹️', 'WASD', 'לשחות')].join('');
+  if (k.swim) return [b('B', 'C', 'לצלול'), b('🕹️', 'WASD', 'לשחות'), b('X', 'קליק', 'לדבר')].join('');
+  if (k.climb) return [b('🕹️', 'WASD', 'לטפס'), b('A', 'רווח', 'לקפוץ למטה')].join('');
+  return [b('A', 'רווח', 'קפיצה'), b('X', 'קליק', 'לדבר / לקחת'), b('Y', 'קליק ימני', 'טריק'), b('B', 'C', 'להתכופף'), b('LB RB', 'Tab', 'ילד אחר'), b('☰', 'M', 'מפה')].join('');
+}
 function updateHint(dt) {
   // keyboard and mouse: let go of the mouse whenever a panel needs the cursor, and invite a click to take it back
   if (input.mode === 'kbm') {
@@ -2483,6 +2627,11 @@ function updateHint(dt) {
   const wantHint = input.mode === 'kbm' ? 'kbm' : 'pad';
   if (wantHint !== hintMode) { hintMode = wantHint; hintEl.innerHTML = wantHint === 'kbm' ? HINT_KBM : HINT_PAD; hintKb = null; }
   if (input.players.some((s) => s && s.mutePressed)) toggleMute();
+  // the legend follows what the kid is doing right now (walking, swimming, diving, driving, the motorbike)
+  { const lead = kids.find((k) => k.player === lastActive && joined[k.player]) || kids.find((k) => k.player >= 0);
+    const html = lead ? contextKeys(lead, input.mode === 'kbm') : null;
+    if (html && html !== hintEl._ctx) { hintEl._ctx = html; hintEl.innerHTML = html; hintKb = null; }
+    if (mode === 'play') hintEl.classList.add('on'); }
   const any = input.players.some((s) => s && s.connected && (Math.hypot(s.move.x, s.move.y) > 0.2 || s.a || s.b || s.x || s.y));
   idleT = any ? 0 : idleT + dt;
   if (mode === 'play' && idleT > 25) { idleT = -40; showHint(8); }
@@ -2566,6 +2715,7 @@ function tick() {
   if (village) village.update(dt, clockT);
   if (sea) sea.update(dt, clockT);
   regions.update(dt, clockT);
+  if (performance.now() > (tick.scanAt || 0)) { tick.scanAt = performance.now() + 2000; solidScan(); }
   // remember where everyone is, a few times a minute (the vehicles and quests keep their own saves)
   savePosT -= dt;
   if (mode === 'play' && savePosT <= 0) {
@@ -2575,6 +2725,7 @@ function tick() {
     localStorage.setItem('magic-bay-pos', JSON.stringify(P));
   }
   updateHint(dt);
+  updateGuide(dt, t);
   if (!filmOn) { game.update(dt, t); quest.update(dt); }
   ch1.update(dt, clockT, cmode);
   ch2.update(dt, clockT, cmode);

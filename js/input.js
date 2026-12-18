@@ -15,7 +15,7 @@ window.addEventListener('keydown', (e) => {
 });
 window.addEventListener('keyup', (e) => keys.delete(e.code));
 window.addEventListener('keydown', () => { Input.lastKey = performance.now(); });
-window.addEventListener('mousemove', () => { Input.lastKey = Math.max(Input.lastKey || 0, performance.now() - 1); });
+window.addEventListener('mousedown', () => { Input.lastKey = performance.now(); });
 window.addEventListener('blur', () => keys.clear());
 
 // mouse: movement is collected between frames (pointer lock gives raw deltas), plus wheel and buttons
@@ -47,6 +47,13 @@ export class Input {
   // Map: player i -> gamepad index i if present, else keyboard layout.
   update() {
     const pads = (navigator.getGamepads ? Array.from(navigator.getGamepads()) : []).filter(Boolean);
+    // nobody chooses between controller and keyboard: with a controller connected it leads, unless the keyboard
+    // or mouse was clearly the last thing used; with no controller it is the keyboard and mouse
+    if (this.auto !== false) {
+      const lk = Input.lastKey || 0, lp = Input.lastPad || 0;
+      const want = !pads.length ? 'kbm' : lk > lp + 1500 ? 'kbm' : 'pad';
+      if (want !== this.mode) { if (want === 'pad' || !lp || lk > lp + 1500) this.mode = want; }
+    }
     let kbUsed = 0;
     const kbm = this.mode === 'kbm';
     for (let i = 0; i < 3; i++) {

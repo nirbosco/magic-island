@@ -214,15 +214,17 @@ export function initChapter6(o) {
     const kk = K.active().find((x) => Math.hypot(x.holder.position.x - CABLE.x, x.holder.position.z - CABLE.z) < 9);
     if (kk) Q.set('c6_intro');
   });
+  // nearest {x, z} in a list to the lead kid, or the fallback when the list is empty
+  const nearAt = (from, list, fb) => { let best = fb, d = Infinity; for (const p of list) { const dd = from ? Math.hypot(p.x - from.x, p.z - from.z) : 0; if (dd < d) { d = dd; best = p; } } return { x: best.x, z: best.z }; };
   const STEPS = [
-    { when: () => !F('cable_ok'), goal: '🚡 בראש הטרסות יש רכבל ישן', hints: ['הרכבל מעל החווה, בצד המזרחי.', 'חסר בו גלגל שיניים.', 'סבא נתן לכם גלגל שיניים!'] },
-    { when: () => !F('pools6'), goal: '♨️ עזרו למאדאם מקוקה עם הבריכות', hints: ['מקוקה ליד המעיינות החמים.', 'דלי חם ודלי קר נותנים משהו באמצע.', 'שני דליים חמים ושני קרים יוצאים 45 מעלות.'] },
-    { when: () => !Q.has('soup') && !F('soup_given'), goal: () => `🍲 אספו את מרכיבי המרק (${ingHeld()} מתוך 4)`, hints: ['ג\'ינג\'ר אצל סבתא בחווה, למון גראס על גדות הנהר במנגרובים.', 'קוקוס ואבן על החוף במפרץ, וסיר אצל השף בשוק.', 'מונית קרני מטיסה לכל מקום. מחפשים את הקנים 🪺.'] },
-    { when: () => !F('vents6'), goal: '💨 עלו לפסגה, בין פתחי הקיטור', hints: ['השביל לפסגה יוצא מהמעיינות.', 'הקיטור פורץ בקצב.', 'רצים רק בהפסקה, אחרי השלישי.'] },
-    { when: () => !F('soup_given'), goal: '☁️ מי מתעטש בפסגה?', hints: ['עננוס על הפסגה.', 'ניגשים אליו, גם אם הוא מתעטש.', 'נותנים לו את המרק.'] },
-    { when: () => !F('ch6_done'), goal: '🎵 שי שרה לעננוס שיר ערש', hints: [`מחליפים לשי (${sw()}).`, 'צריך את הקריסטל המזמר.', 'לוחצים כשהקריסטל מהבהב.'] },
+    { when: () => !F('cable_ok'), at: { x: CABLE.x, z: CABLE.z }, goal: '🚡 בראש הטרסות יש רכבל ישן', hints: ['הרכבל מעל החווה, בצד המזרחי.', 'חסר בו גלגל שיניים.', 'סבא נתן לכם גלגל שיניים!'] },
+    { when: () => !F('pools6'), at: { x: MAK_AT.x, z: MAK_AT.z }, goal: '♨️ עזרו למאדאם מקוקה עם הבריכות', hints: ['מקוקה ליד המעיינות החמים.', 'דלי חם ודלי קר נותנים משהו באמצע.', 'שני דליים חמים ושני קרים יוצאים 45 מעלות.'] },
+    { when: () => !Q.has('soup') && !F('soup_given'), at: (from) => { const m = []; if (!Q.has('ginger')) m.push(GINGER_AT); if (!Q.has('lemongrass')) m.push(LEMON); if (!Q.has('cmilk')) { if (!Q.has('coconut')) m.push(COCO); if (!Q.has('rock6')) m.push(ROCK); } if (!Q.has('pot') && CHEF_AT && Number.isFinite(CHEF_AT.x) && Number.isFinite(CHEF_AT.z)) m.push(CHEF_AT); return nearAt(from, m, MAK_AT); }, goal: () => `🍲 אספו את מרכיבי המרק (${ingHeld()} מתוך 4)`, hints: ['ג\'ינג\'ר אצל סבתא בחווה, למון גראס על גדות הנהר במנגרובים.', 'קוקוס ואבן על החוף במפרץ, וסיר אצל השף בשוק.', 'מונית קרני מטיסה לכל מקום. מחפשים את הקנים 🪺.'] },
+    { when: () => !F('vents6'), at: { x: VENTS.x - 1.5, z: VENTS.z }, goal: '💨 עלו לפסגה, בין פתחי הקיטור', hints: ['השביל לפסגה יוצא מהמעיינות.', 'הקיטור פורץ בקצב.', 'רצים רק בהפסקה, אחרי השלישי.'] },
+    { when: () => !F('soup_given'), at: { x: ANA_AT.x, z: ANA_AT.z - 4 }, goal: '☁️ מי מתעטש בפסגה?', hints: ['עננוס על הפסגה.', 'ניגשים אליו, גם אם הוא מתעטש.', 'נותנים לו את המרק.'] },
+    { when: () => !F('ch6_done'), at: { x: ANA_AT.x, z: ANA_AT.z - 4 }, goal: '🎵 שי שרה לעננוס שיר ערש', hints: [`מחליפים לשי (${sw()}).`, 'צריך את הקריסטל המזמר.', 'לוחצים כשהקריסטל מהבהב.'] },
   ];
   const G = K.goals(on, STEPS, DAD);
-  return { update: (dt, t, mode) => K.update(dt, t, mode), goal: G.goal, hint: G.hint, busy: () => !!K.mg(),
+  return { update: (dt, t, mode) => K.update(dt, t, mode), goal: G.goal, hint: G.hint, target: G.target, busy: () => !!K.mg(),
     debug: { K, CABLE, MAK_AT, VENTS, ANA_AT, GINGER_AT, LEMON, COCO, ROCK, CHEF_AT, mg: K.mg, ana } };
 }

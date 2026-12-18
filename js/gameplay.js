@@ -272,12 +272,16 @@ export function initGameplay({ scene, camera, kids, input, heightAt, shoreZ, lan
   const promptEls = players.map(() => { const e = document.createElement('div'); e.className = 'prompt'; e.style.display = 'none'; document.body.appendChild(e); return e; });
   function nearestStation(k) {
     const p = k.holder.position; let best = null, bd = Infinity;
+    const sq = storyQuiet();
     for (const st of stations) {
+      // in the story the chapters' own characters run the bay; the first prototype's lantern, shrine, temple and
+      // turtle/elephant quizzes stay quiet so nothing competes with the story's goal
+      if (sq && (st.kind === 'lantern' || st.kind === 'shrine' || st.kind === 'temple' || st.kind === 'turtle' || st.kind === 'elephant')) continue;
       if (st.kind === 'lantern' && st.lantern.lit) continue;
       if (st.kind === 'turtle' && JG.active) continue;
       if (st.kind === 'shrine' && Q.shrines.includes(st.idx)) continue;
       if (st.kind === 'temple' && (Q.step !== 2 || LH.active)) continue;
-      if (st.kind === 'build' && (Q.step < 4 || (building && building.active(k.player)))) continue;
+      if (st.kind === 'build' && ((!sq && Q.step < 4) || (building && building.active(k.player)))) continue;
       if ((st.kind === 'lantern' || st.kind === 'elephant' || st.kind === 'turtle') && LH.active) continue;
       if (st.kind === 'custom' && st.ok && !st.ok(k)) continue;
       if (st.priority && Math.hypot(p.x - st.pos.x, p.z - st.pos.z) < st.r) return st;
@@ -745,6 +749,7 @@ export function initGameplay({ scene, camera, kids, input, heightAt, shoreZ, lan
     setMuted(m) { if (sayAudio) sayAudio.muted = m || document.hidden; if (actx) (m || document.hidden ? actx.suspend() : actx.resume()).catch(() => {}); },
     shells: (i) => { const p = players[i]; return p && p.ks ? p.ks.shells : 0; },
     spend(i, n) { const p = players[i]; if (!p || !p.ks) return; p.ks.shells = Math.max(0, p.ks.shells - n); updateCards(); persist(); },
+    addShells(i, n) { const p = players[i]; if (!p || !p.ks) return; p.ks.shells += n; updateCards(); bump(p); persist(); },
     toast: (h, ms) => showToast(h, ms),
     sfx,
     say,

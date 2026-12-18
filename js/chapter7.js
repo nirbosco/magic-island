@@ -148,10 +148,10 @@ export function initChapter7(o) {
   });
 
   const STEPS = [
-    { when: () => !F('invites7'), goal: '💌 שלחו הזמנות לכל מי שפגשתם', hints: ['ניגשים לבמה בחצר הטירה.', 'קרני לוקחת את ההזמנות.', 'כל אחד מקבל הזמנה למקום שבו מצאנו אותו.'] },
-    { when: () => !F('party7'), goal: '🚪 ענו על שש דלתות הפנס', hints: ['שוב לבמה.', 'כל דלת שואלת על ניצוץ אחד מהמסע.', 'נזכרים מה קרה בכל פרק.'] },
-    { when: () => !F('game_done'), goal: '🏮 משחררים את הפנסים!', hints: ['לוחצים A שוב ושוב.', 'עשרים פנסים לשמיים.', 'כולם יכולים ללחוץ ביחד.'] },
+    { when: () => !F('invites7'), at: { x: YARD.x, z: YARD.z + 5 }, goal: '💌 שלחו הזמנות לכל מי שפגשתם', hints: ['ניגשים לבמה בחצר הטירה.', 'קרני לוקחת את ההזמנות.', 'כל אחד מקבל הזמנה למקום שבו מצאנו אותו.'] },
+    { when: () => !F('party7'), at: { x: YARD.x, z: YARD.z + 5 }, goal: '🚪 ענו על שש דלתות הפנס', hints: ['שוב לבמה.', 'כל דלת שואלת על ניצוץ אחד מהמסע.', 'נזכרים מה קרה בכל פרק.'] },
+    { when: () => !F('game_done'), at: { x: YARD.x, z: YARD.z + 5 }, goal: '🏮 משחררים את הפנסים!', hints: ['לוחצים A שוב ושוב.', 'עשרים פנסים לשמיים.', 'כולם יכולים ללחוץ ביחד.'] },
   ];
   const G = K.goals(on, STEPS, DAD);
-  return { update: (dt, t, mode) => K.update(dt, t, mode), goal: G.goal, hint: G.hint, busy: () => !!K.mg(), debug: { K, YARD, mg: K.mg, guests, launch: launchLanterns } };
+  return { update: (dt, t, mode) => K.update(dt, t, mode), goal: G.goal, hint: G.hint, target: G.target, busy: () => !!K.mg(), debug: { K, YARD, mg: K.mg, guests, launch: launchLanterns } };
 }
