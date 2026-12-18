@@ -121,7 +121,7 @@ export function initQuest(o) {
   function addNPC(npc) {
     NPCS.push(npc);
     game.addStation({
-      pos: npc.pos, r: npc.r || 3.2,
+      pos: npc.pos, r: npc.r || 3.2, priority: !!npc.priority,
       ok: (k) => !T.on && (!npc.ok || npc.ok(ctx0(k, npc))),
       label: (k) => (typeof npc.label === 'function' ? npc.label(ctx0(k, npc)) : npc.label) || `💬 לדבר עם ${npc.name}`,
       act: (k) => talk(k, npc, npc.talk),

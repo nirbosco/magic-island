@@ -29,6 +29,7 @@ import { buildMarket } from './market.js';
 import { initQuest } from './quest.js';
 import { initChapter1 } from './chapter1.js';
 import { initChapter2 } from './chapter2.js';
+import { initChapter3 } from './chapter3.js';
 
 const solids = []; // {x,z,r} things the kids bump into
 let building = null, minimap = null, vehicles = null, wardrobe = null, menu = null, village = null, sea = null;
@@ -154,7 +155,7 @@ export function heightAt(x, z) {
   if (wW > 0) h = h * (1 - wW) + westH(x, z) * wW;
   if (wE > 0) h = h * (1 - wE) + eastH(x, z) * wE;
   // level plateaus: the temple clearing and, higher up, the kids' castle
-  for (const P of [TEMPLE, CASTLE, VILLAGE, MARKET]) {
+  for (const P of [TEMPLE, CASTLE, VILLAGE, MARKET, HARBOR, LHC]) {
     const td = Math.hypot(x - P.x, z - P.z);
     const tw = 1 - sstep(P.r * 0.75, P.r * 1.35, td);
     h = h * (1 - tw) + P.h * tw;
@@ -181,6 +182,11 @@ export function heightAt(x, z) {
   {
     const { t, d } = road2At(x, z);
     if (d < 13) { const hr = VILLAGE.h + (MARKET.h - VILLAGE.h) * t, pw = 1 - sstep(4, 13, d); h = h * (1 - pw) + hr * pw; }
+  }
+  // the road down from the market to Mango Harbor
+  {
+    const { t, d } = road3At(x, z);
+    if (d < 12) { const hr = MARKET.h + (HARBOR.h - MARKET.h) * t, pw = 1 - sstep(4, 12, d); h = h * (1 - pw) + hr * pw; }
   }
   // the river: a channel from the bay through the west headland into the mangroves, with low banks to walk along
   {
@@ -213,6 +219,10 @@ const ROAD = { ax: 4, az: 25, bx: 26, bz: 41, w: 3 };
 // ---- the wider world: west through the headland a river winds into the mangroves; east a road crosses the pass to the night market ----
 const WORLD = { x0: -420, x1: 300, z0: -90, z1: 170 };
 const MARKET = { x: 198, z: 74, r: 30, h: 5.4 };
+// chapter 3: Mango Harbor, a little town on the south-east coast, and its lighthouse on a cape
+const HARBOR = { x: 232, z: 22, r: 22, h: 2.4 };
+const LHC = { x: 253, z: -3, r: 7, h: 3.2 };
+const inTown = (x, z) => Math.hypot(x - HARBOR.x, z - HARBOR.z) < HARBOR.r + 4 || Math.hypot(x - LHC.x, z - LHC.z) < LHC.r + 3 || road3At(x, z).d < 5;
 function poly(pts) { const lens = []; let L = 0; for (let i = 0; i < pts.length - 1; i++) { const l = Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]); lens.push(l); L += l; } return { pts, lens, L }; }
 function polyAt(P, x, z) {
   let best = 1e9, bt = 0, acc = 0;
@@ -227,11 +237,13 @@ function polyAt(P, x, z) {
 }
 const RIVER = poly([[-54, -32], [-88, -26], [-124, -14], [-160, -2], [-200, 8], [-245, 12], [-290, 24], [-335, 40], [-372, 56]]);
 const ROAD2 = poly([[62, 51], [96, 57], [132, 63], [170, 70]]);
+const ROAD3 = poly([[200, 56], [212, 45], [224, 34]]);
+function road3At(x, z) { return x < 190 || x > 235 || z < 25 || z > 66 ? FAR : polyAt(ROAD3, x, z); }
 const FAR = { d: 1e9, t: 0 };
 export function riverAt(x, z) { return x > -40 || z > 100 || z < -60 ? FAR : polyAt(RIVER, x, z); }
 function road2At(x, z) { return x < 48 || x > 185 || z < 28 || z > 95 ? FAR : polyAt(ROAD2, x, z); }
 // where kids may walk: the bay and its hill, the mangrove lands in the west, the market lands in the east
-function inWorld(x, z) { return (Math.abs(x) <= 72 && z > -40 && z < 168) || (x < -60 && x > -392 && z > -48 && z < 150) || (x > 60 && x < 272 && z > -12 && z < 150); }
+function inWorld(x, z) { return (Math.abs(x) <= 72 && z > -40 && z < 168) || (x < -60 && x > -392 && z > -48 && z < 150) || (x > 60 && x < 272 && z > -12 && z < 150) || (x > 205 && x < 262 && z > -10 && z < 30); }
 function westH(x, z) {
   const dR = riverAt(x, z).d;
   let h = 0.5 + (fbm(x * 0.06, z * 0.06) - 0.5) * 1.1 + sstep(28, 120, dR) * (4 + fbm(x * 0.025, z * 0.025) * 11);
@@ -358,6 +370,8 @@ function terrainColors(tg) {
     if (md < MARKET.r) c.lerp(new THREE.Color('#7fb35a'), 0.7 * (1 - sstep(MARKET.r * 0.7, MARKET.r, md)));
     if (md < 22) c.lerp(new THREE.Color('#c9a77a'), 0.8 * (1 - sstep(17, 22, md)));
     c.lerp(new THREE.Color('#b08b5c'), 0.85 * (1 - sstep(2.2, 4.8, road2At(x, z).d)));
+    c.lerp(new THREE.Color('#b08b5c'), 0.85 * (1 - sstep(2.2, 4.8, road3At(x, z).d)));
+    { const hd = Math.hypot(x - HARBOR.x, z - HARBOR.z); if (hd < HARBOR.r) c.lerp(new THREE.Color('#c9b89a'), 0.8 * (1 - sstep(HARBOR.r * 0.6, HARBOR.r, hd))); }
     col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
   }
   tg.setAttribute('color', new THREE.BufferAttribute(col, 3));
@@ -1000,7 +1014,7 @@ for (let i = 0; i < QUALITY.bushes * 0.8; i++) {
     const x = WORLD.x0 + 20 + Math.random() * (W - 40), z = -30 + Math.random() * 175;
     if (Math.abs(x) < 132) continue;
     const h = heightAt(x, z); if (h < 1.0 || h > 24) continue;
-    if (Math.hypot(x - MARKET.x, z - MARKET.z) < 25 || road2At(x, z).d < 6 || riverAt(x, z).d < 12) continue;
+    if (Math.hypot(x - MARKET.x, z - MARKET.z) < 25 || road2At(x, z).d < 6 || riverAt(x, z).d < 12 || inTown(x, z)) continue;
     spots.push({ x, z, y: h - 0.5, s: 0.8 + Math.random() * 0.8, r: Math.random() * 6.28, lean: (Math.random() - 0.5) * 0.3 });
   }
   const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, spots.length);
@@ -1624,11 +1638,11 @@ const skyLanterns = [];
     const x = WORLD.x0 + 15 + Math.random() * (W - 30), z = -25 + Math.random() * 170;
     if (Math.abs(x) < 125) continue;
     const h = heightAt(x, z); if (h < 0.9) continue;
-    if (Math.hypot(x - MARKET.x, z - MARKET.z) < 24 || road2At(x, z).d < 5 || riverAt(x, z).d < 10) continue;
+    if (Math.hypot(x - MARKET.x, z - MARKET.z) < 24 || road2At(x, z).d < 5 || riverAt(x, z).d < 10 || inTown(x, z)) continue;
     spots.push({ x, y: h - 0.1, z, rot: Math.random() * 6.28, species: pickJungle(), s: 0.8 + Math.random() * 0.7 });
   }
   // denser jungle where the kids actually go: both sides of the market road, around the market, and the river hills
-  const clearOuter = (x, z) => Math.hypot(x - MARKET.x, z - MARKET.z) < 23 || road2At(x, z).d < 5 || riverAt(x, z).d < 10;
+  const clearOuter = (x, z) => Math.hypot(x - MARKET.x, z - MARKET.z) < 23 || road2At(x, z).d < 5 || riverAt(x, z).d < 10 || inTown(x, z);
   for (let i = 0; i < QUALITY.bushes * 1.4; i++) {
     let x, z; const r = Math.random();
     if (r < 0.35) { const P = ROAD2.pts, j = Math.floor(Math.random() * (P.length - 1)), t = Math.random(), side = Math.random() < 0.5 ? -1 : 1;
@@ -2220,7 +2234,7 @@ const game = initGameplay({
     buildSpot: { x: BUILD_ZONE.x, z: BUILD_ZONE.z, r: 9 },
     shrines: SHRINES,
     tabletArea: { x: 0, z: TEMPLE.z - 12, r0: 3, r1: 11 },
-    extraPois: [{ x: -372, z: 60, icon: '🌳', size: 14 }, { x: -200, z: 8, icon: '🛶', size: 12 }, { x: MARKET.x, z: MARKET.z, icon: '🏮', size: 14 }, { x: 0, z: -62, icon: '🐠', size: 14 }, { x: VILLAGE.x, z: VILLAGE.z, icon: '🏘️', size: 14 }, { x: 21, z: TEMPLE.z + 6, icon: '💦', size: 10 }, { x: -11, z: 129, icon: '💦', size: 10 }, { x: -17, z: TEMPLE.z + 2, icon: '🌳', size: 12 }],
+    extraPois: [{ x: -372, z: 60, icon: '🌳', size: 14 }, { x: -200, z: 8, icon: '🛶', size: 12 }, { x: MARKET.x, z: MARKET.z, icon: '🏮', size: 14 }, { x: HARBOR.x, z: HARBOR.z, icon: '🏙️', size: 14 }, { x: LHC.x, z: LHC.z, icon: '🗼', size: 13 }, { x: 0, z: -62, icon: '🐠', size: 14 }, { x: VILLAGE.x, z: VILLAGE.z, icon: '🏘️', size: 14 }, { x: 21, z: TEMPLE.z + 6, icon: '💦', size: 10 }, { x: -11, z: 129, icon: '💦', size: 10 }, { x: -17, z: TEMPLE.z + 2, icon: '🌳', size: 12 }],
     onStep: (n, silent) => questVisuals(n, silent),
     onShrine: (i) => { shrineGlow[i].intensity = 6; },
   },
@@ -2277,8 +2291,13 @@ const ch1 = initChapter1({ scene, quest, game, input, kids, joined, heightAt, sh
 const ch2 = initChapter2({ scene, quest, game, input, kids, joined, heightAt, gltf, play, rumble: (i, s, ms) => input.rumble(i, s, ms),
   V: VILLAGE, spots: VILLAGE_SPOTS, ROAD2: ROAD2.pts, RIVER: RIVER.pts, barriers, village, menu: () => menu, ch1 });
 { const busy2 = game.busy; game.busy = (k) => busy2(k) || ch2.busy(); }
-ch1.setHintNext((k) => ch2.hint(k));
-game.setGoalOverride(() => (goal1 && goal1()) || ch2.goal());
+// chapter 3: the night market, Mango Harbor and the lighthouse
+const ch3 = initChapter3({ scene, quest, game, input, kids, joined, heightAt, gltf, play, rumble: (i, s, ms) => input.rumble(i, s, ms),
+  HARBOR, LHC, ROAD3: ROAD3.pts, MARKET, barriers, ch1, castle: { x: CASTLE_AT.x, y: heightAt(CASTLE_AT.x, CASTLE_AT.z) + 19, z: CASTLE_AT.z } });
+{ const busy3 = game.busy; game.busy = (k) => busy3(k) || ch3.busy(); }
+window.__ch3 = ch3;
+ch1.setHintNext((k) => (quest.flag('ch2_done') ? ch3.hint(k) : ch2.hint(k)));
+game.setGoalOverride(() => (goal1 && goal1()) || ch2.goal() || ch3.goal());
 window.__ch2 = ch2;
 game.bubbles = (p) => bubbles(p, 3);
 if (vehicles) vehicles.lockBoats = () => !quest.flag('boat_fixed');
@@ -2474,6 +2493,7 @@ function tick() {
   quest.update(dt);
   ch1.update(dt, clockT, mode);
   ch2.update(dt, clockT, mode);
+  ch3.update(dt, clockT, mode);
   updateWater(dt, clockT);
   clockT = t;
   for (const c of curtains) { const u = c.m.material.uniforms.uFade; u.value += ((c.open ? 0 : 1) - u.value) * Math.min(1, dt * 1.5); c.m.visible = u.value > 0.01; }

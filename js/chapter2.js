@@ -572,7 +572,7 @@ export function initChapter2(o) {
     { when: () => true, goal: '🏮 פרק 3 בדרך! בינתיים האי כולו שלכם', hints: ['כל הכבוד! פרק 3 עוד נבנה.', 'הגשר לשוק פתוח. אולי מישהי מחכה שם?', 'נתראה בשוק הלילה!'] },
   ];
   const stepNow = () => STEPS.find((s) => s.when());
-  const goal = () => { if (!on()) return null; const s = stepNow(); return typeof s.goal === 'function' ? s.goal() : s.goal; };
+  const goal = () => { if (!on() || F('ch2_done')) return null; const s = stepNow(); return typeof s.goal === 'function' ? s.goal() : s.goal; };
   const hintLevel = {};
   function hint(k) {
     if (!on() || Q.talking()) return;
