@@ -1214,6 +1214,8 @@ function kid(name, { x, z, rot, mode, path, player = -1 }) {
       const key = n.includes('sit') ? 'sit' : n.includes('hang') ? 'ropehang' : n.includes('rope') ? 'ropeclimb' : null;
       if (!key) return; pin(c, key === 'sit'); clips[key] = mixer.clipAction(c);
     }), undefined, () => {});
+    // straddling the motorbike seat with both hands on the handlebars
+    gltf.load(`assets/models/${name}-bike.glb`, (g6) => { const c = g6.animations[0]; if (!c) return; pin(c, true); clips.bike = mixer.clipAction(c); }, undefined, () => {});
     // Or's own trick: a real cartwheel (hands on the ground, legs over the top)
     if (name === 'kid-or') gltf.load(`assets/models/${name}-cartwheel.glb`, (g5) => { const c = g5.animations[0]; if (!c) return; pin(c, true); clips.cartwheel = mixer.clipAction(c); }, undefined, () => {});
   }, undefined, () => console.warn('kid model missing', name));
@@ -1820,6 +1822,12 @@ function swimStep(k, s, p, dt, bm) {
   k.wasSwim = k.swim;
   if (deep && (!k.airborne || k.fy < -0.15)) {
     if (!k.swim) { k.swim = true; k.dive = 0; if (k.airborne && k.vy < -2) splash(p); k.airborne = false; k.vy = 0; }
+    // say how to dive, each time a kid gets into the water (at most once every half minute)
+    if (k.swim && clockT - (k.diveTipT ?? -99) > 30 && (k.dive || 0) < 0.1) {
+      k.diveTipT = clockT;
+      const kb = input.mode === 'kbm' && k.player === 0;
+      game.toast(kb ? '🤿 מחזיקים <b>C</b> כדי לצלול · <b>רווח</b> כדי לעלות' : '🤿 מחזיקים <b style="color:#e5534b">B</b> כדי לצלול · <b style="color:#2fb24a">A</b> כדי לעלות', 4200);
+    }
   } else if (!deep && k.swim) { k.swim = false; k.dive = 0; k.holder.rotation.x = 0; }
   if (!k.swim) return;
   k.crouch = false;
@@ -1877,7 +1885,7 @@ function updatePlayers(dt) {
   const fwd = new THREE.Vector3(), right = new THREE.Vector3();
   const swaps = [];
   for (const k of kids) {
-    if (k.player < 0) continue;
+    if (k.player < 0) { if (!k.vehicle && mode === 'play') companion(k, dt); continue; }
     const s = input.players[k.player];
     if (!s || !s.connected) continue;
     // "forward" is away from this player's own camera (each half of a split screen has its own)
@@ -2072,13 +2080,16 @@ function walkable(x0, z0, x1, z1, k) {
   return true;
 }
 function companion(k, dt) {
+  // several kids may tag along: each one keeps its own distance so they walk in a little line, not a heap
   const leader = kids.find((o) => o.player >= 0 && joined[o.player] && o !== k);
   const p = k.holder.position;
+  const rank = kids.filter((o) => o !== leader && (o.player < 0 || !joined[o.player])).indexOf(k);
+  const keep = 3.2 + Math.max(0, rank) * 1.8;
   let target = 0;
   if (leader) {
     const lp = leader.holder.position, dx = lp.x - p.x, dz = lp.z - p.z, d = Math.hypot(dx, dz);
-    if (d > 3.2) { target = d > 8 ? 4.0 : 1.7; k.dir = { x: dx / d, z: dz / d }; const want = Math.atan2(dx, dz); let a = want - k.heading; a = Math.atan2(Math.sin(a), Math.cos(a)); k.heading += a * Math.min(1, dt * 8); }
-    if (d > 30) { p.x = lp.x - 2; p.z = lp.z + 1; } // never get lost
+    if (d > keep) { target = d > 8 ? 4.0 : 1.7; k.dir = { x: dx / d, z: dz / d }; const want = Math.atan2(dx, dz); let a = want - k.heading; a = Math.atan2(Math.sin(a), Math.cos(a)); k.heading += a * Math.min(1, dt * 8); }
+    if (d > 30) { p.x = lp.x - 2 - Math.max(0, rank) * 1.5; p.z = lp.z + 1 + Math.max(0, rank); } // never get lost
   }
   k.speed += (target - k.speed) * Math.min(1, dt * 5);
   if (k.dir && k.speed > 0.05) {
@@ -2238,6 +2249,7 @@ window.__veh = vehicles;
 // the reef under the lagoon
 sea = initSea({ scene, gltf, heightAt, game, kids, isJoined: (i) => joined[i], uTime: causticUniforms.uTime });
 // the wider world: each region is built only when someone comes near
+let savePosT = 4;
 const regions = regionLoader({ scene, camera, kids, isJoined: (i) => joined[i] });
 regions.add({ name: 'mangrove', x: -255, z: 28, r: 125, build: (group) => buildMangrove({ group, heightAt, river: RIVER.pts, game, kids, isJoined: (i) => joined[i] }) });
 {
@@ -2266,6 +2278,15 @@ menu = initMenu({
     if (count === 1) { const tag = kids.find((k) => k.player < 0 && k.name !== 'kid-shai') || kids.find((k) => k.player < 0); if (tag) tag.player = 1; }
     joined.fill(false); for (let i = 0; i < count; i++) joined[i] = true;
     idleFor.fill(0); lastActive = 0; kids.forEach(refreshRing); game.swapped();
+    // pick up where the family stopped: every kid goes back to where they last stood
+    try {
+      const P = JSON.parse(localStorage.getItem('magic-bay-pos') || 'null');
+      if (P && P.kids) for (const k of kids) {
+        const v = P.kids[k.name]; if (!v) continue;
+        const [x, y, z, hd] = v; if (!isFinite(x) || !isFinite(z)) continue;
+        k.holder.position.set(x, Math.max(groundAt(x, z, y + 0.3), y), z); k.heading = hd || 0; k.fy = undefined;
+      }
+    } catch (e) {}
     mode = 'play'; cinematic = false; showHint(12);
   },
 });
@@ -2414,6 +2435,14 @@ function tick() {
   if (village) village.update(dt, clockT);
   if (sea) sea.update(dt, clockT);
   regions.update(dt, clockT);
+  // remember where everyone is, a few times a minute (the vehicles and quests keep their own saves)
+  savePosT -= dt;
+  if (mode === 'play' && savePosT <= 0) {
+    savePosT = 4;
+    const P = { t: Date.now(), kids: {} };
+    for (const k of kids) { const p = k.holder.position; if (!k.vehicle) P.kids[k.name] = [+p.x.toFixed(2), +p.y.toFixed(2), +p.z.toFixed(2), +(k.heading || 0).toFixed(2)]; }
+    localStorage.setItem('magic-bay-pos', JSON.stringify(P));
+  }
   updateHint(dt);
   game.update(dt, t);
   updateWater(dt, clockT);

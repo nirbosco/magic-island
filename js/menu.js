@@ -59,6 +59,7 @@ const CSS = `
   #home .snd { font-size: 2.4vh; padding: 1.3vh 2.4vh; background: rgba(30,10,55,.6); color: #fff; backdrop-filter: blur(8px); box-shadow: inset 0 0 0 .3vh rgba(255,255,255,.18); }
   #home .help { position: absolute; bottom: .8vh; left: 0; right: 0; text-align: center; font: 500 1.8vh Rubik, Arial; color: rgba(255,255,255,.7); }
   #home .help i.g { display: inline-grid; place-items: center; min-width: 2.6vh; height: 2.6vh; padding: 0 .6vh; margin: 0 .3vh; border-radius: 1.3vh; background: rgba(255,255,255,.2); color: #fff; font: 700 1.6vh Arial; font-style: normal; vertical-align: middle; }
+  #home .btn.warn { background: #e5534b; color: #fff; }
   #home .shake { animation: hshake .35s; } @keyframes hshake { 25% { transform: translateX(-1vh); } 75% { transform: translateX(1vh); } }
   .homebtn { position: fixed; bottom: 3vh; right: 9vh; z-index: 6; width: 6vh; height: 6vh; border-radius: 50%; border: 0; cursor: pointer; background: rgba(30, 18, 40, .55); backdrop-filter: blur(8px); color: #fff; font-size: 3vh; }
 `;
@@ -75,7 +76,7 @@ export function initMenu(o) {
   const hasPad = () => (navigator.getGamepads ? Array.from(navigator.getGamepads()) : []).some(Boolean);
   const isXbox = /Xbox/i.test(navigator.userAgent);
   const S = { on: false, ctrl: isXbox ? 'pad' : saved.ctrl || (hasPad() ? 'pad' : 'kbm'), count: saved.count || 1, pick: saved.pick || ['gal', 'or'], focus: [1, 0], preview: [{}, {}], msg: ['', ''], rep: [0, 0] };
-  const ROWS = [['count', 'kid', 'head', 'hat', 'back', 'pet', 'ctrl', 'sound', 'go'], ['kid', 'head', 'hat', 'back', 'pet', 'go']];
+  const ROWS = [['count', 'kid', 'head', 'hat', 'back', 'pet', 'ctrl', 'sound', 'fresh', 'go'], ['kid', 'head', 'hat', 'back', 'pet', 'go']];
   const kidObj = (id) => kids.find((k) => k.name === `kid-${id}`);
   const shellsOf = (id) => (game.kidShells ? game.kidShells(id) : 0);
 
@@ -103,7 +104,8 @@ export function initMenu(o) {
     const f0 = ROWS[0][S.focus[0]];
     h += `<div class="help">${S.ctrl === 'kbm' ? 'לוחצים על החיצים בעכבר · Enter להתחיל' : '<i class="g">⬆⬇</i> לבחור שורה · <i class="g">⬅➡</i> להחליף · <i class="g" style="background:#2fb24a">A</i> להתחיל · <i class="g" style="background:#e5534b">B</i> לבטל · <i class="g">LB RB</i> ילד אחר'}</div>
       <div class="bottom"><button class="btn snd ${f0 === 'ctrl' ? 'focus' : ''}" data-act="ctrl" style="--fc:${COLORS[0]}">${S.ctrl === 'kbm' ? '⌨️🖱️ מקלדת ועכבר' : '🎮 שלטים'}</button><button class="btn snd ${f0 === 'sound' ? 'focus' : ''}" data-act="sound" style="--fc:${COLORS[0]}">${isMuted() ? '🔇 קול כבוי' : '🔊 קול דולק'}</button>
-      <button class="btn go ${f0 === 'go' ? 'focus' : ''}" data-act="go" style="--fc:${COLORS[0]}"><span class="a">A</span>יאללה לשחק!</button></div>`;
+      <button class="btn snd ${f0 === 'fresh' ? 'focus' : ''} ${S.fresh ? 'warn' : ''}" data-act="fresh" style="--fc:${COLORS[0]}">${S.fresh ? '⚠️ לחצו שוב: הכול יימחק' : '✨ משחק חדש'}</button>
+      <button class="btn go ${f0 === 'go' ? 'focus' : ''}" data-act="go" style="--fc:${COLORS[0]}"><span class="a">A</span>${hasSave() ? 'ממשיכים מאיפה שעצרנו' : 'יאללה לשחק!'}</button></div>`;
     root.innerHTML = h;
   }
   root.addEventListener('click', (e) => {
@@ -113,9 +115,18 @@ export function initMenu(o) {
     else if (b.dataset.act === 'sound') { toggleMute(); render(); }
     else if (b.dataset.act === 'ctrl') setCtrl(S.ctrl === 'kbm' ? 'pad' : 'kbm');
     else if (b.dataset.act === 'go') start();
+    else if (b.dataset.act === 'fresh') fresh();
     b.blur();
   });
 
+  // a saved game exists once anything has been played
+  function hasSave() { return ['magic-bay-pos', 'magic-bay-save-v1', 'magic-bay-quest'].some((k) => localStorage.getItem(k)); }
+  // a new game wipes all progress (sound and the controller choice stay); the first press only asks to be sure
+  function fresh() {
+    if (!S.fresh) { S.fresh = true; game.sfx && game.sfx.boop && game.sfx.boop(); render(); clearTimeout(S.freshT); S.freshT = setTimeout(() => { S.fresh = false; render(); }, 4000); return; }
+    Object.keys(localStorage).filter((k) => k.startsWith('magic-bay') && k !== 'magic-bay-muted' && k !== 'magic-bay-setup').forEach((k) => localStorage.removeItem(k));
+    location.reload();
+  }
   // who each player plays with, shown on their panel
   function who(i) {
     if (S.ctrl === 'kbm') return i === 0 ? 'מקלדת ועכבר' : hasPad() ? 'שלט' : 'חצים ו-Enter';
@@ -224,6 +235,7 @@ export function initMenu(o) {
         if (row === 'sound') { toggleMute(); render(); }
         else if (row === 'ctrl') setCtrl(S.ctrl === 'kbm' ? 'pad' : 'kbm');
         else if (row === 'count') setCount(S.count === 1 ? 2 : 1);
+        else if (row === 'fresh') fresh();
         else { start(); return; }
       }
       if (s.startPressed) { start(); return; }

@@ -65,14 +65,14 @@ export function initVehicles(o) {
   add('boat', 'boat', 6.2, BOAT_FIX, -37, offshore(-37), Math.PI, { driver: { x: 0, y: 0.45, z: -1.7 }, passenger: { x: 0, y: 0.45, z: 0.2 } });
   add('tuk', 'tuktuk', 3.6, TUK_FIX, 12, shoreZ(12) + 9, 0.3, { driver: { x: 0, y: 0.3, z: 0.45 }, passenger: { x: 0, y: 0.35, z: -0.8 } });
   // Gal's motorbike: fast, leans into the turns, and pops a little wheelie when it takes off
-  add('moto', 'w2-motorbike', 2.1, Math.PI / 2, 19, shoreZ(19) + 11, 0.6, { driver: { x: 0, y: 0.72, z: -0.12 } });
+  add('moto', 'w2-motorbike', 2.1, Math.PI / 2, 19, shoreZ(19) + 11, 0.6, { driver: { x: 0, y: 0.72, z: -0.2 } });
 
   // ---------- getting in and out ----------
   function enter(k, v, seat) {
     k.vehicle = v; k.seat = seat; v[seat] = k;
     k.mode = 'idle'; k.speed = 0; k.action = 0; k.airborne = false; k.swim = false; k.climb = null; k.crouch = false; k.fy = undefined;
     if (k.ringMesh) k.ringMesh.visible = false;
-    play(k, k.clips.sit && v.type !== 'boat' ? 'sit' : 'idle', 0.2);
+    play(k, v.type === 'moto' && k.clips.bike ? 'bike' : k.clips.sit && v.type !== 'boat' ? 'sit' : 'idle', 0.2);
     if (v.type === 'moto') { v.wheelie = 0.5; game.sfx && game.sfx.honk(); }
     game.sfx && game.sfx.open();
     // the kid who is just tagging along hops into the back of the tuk-tuk too
@@ -153,7 +153,7 @@ export function initVehicles(o) {
         const k = v[seat]; if (!k) continue;
         tmp.copy(spot(v, v.seats[seat]));
         k.holder.position.copy(tmp); k.holder.quaternion.copy(v.holder.quaternion); k.heading = v.heading; k.fy = tmp.y;
-        if (k.clips.sit && k.current === k.clips.sit) {
+        if ((k.clips.sit && k.current === k.clips.sit) || (k.clips.bike && k.current === k.clips.bike)) {
           k.hips = k.hips || k.holder.getObjectByName('Hips');
           if (k.hips) { k.holder.updateMatrixWorld(true); const hy = k.hips.getWorldPosition(tmp2).y - k.holder.position.y; k.holder.position.y = tmp.y - hy + 0.1; }
         }
