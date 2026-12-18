@@ -257,5 +257,7 @@ export function initMenu(o) {
     kids.forEach((k) => { k.holder.visible = true; }); hidden.forEach((h) => { h.visible = true; }); hidden.length = 0;
     onStart({ count: S.count, pick: S.pick.slice(0, S.count), ctrl: S.ctrl });
   }
-  return { open, update, camera, active: () => S.on, dressAll: redressAll };
+  // a story reward: something in the wardrobe becomes free for all three kids
+  function grant(key) { for (const id of ['gal', 'or', 'shai']) if (!W[id].owned.includes(key)) W[id].owned.push(key); saveWardrobe(W); }
+  return { open, update, camera, active: () => S.on, dressAll: redressAll, grant };
 }

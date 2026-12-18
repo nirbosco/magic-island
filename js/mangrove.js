@@ -17,6 +17,8 @@ export function buildMangrove(o) {
   const SAVE = 'magic-bay-river';
   const save = JSON.parse(localStorage.getItem(SAVE) || '{"seen":[],"lit":false}');
   const persist = () => localStorage.setItem(SAVE, JSON.stringify(save));
+  // the great tree lights up in the story (chapter 2), not from the river book
+  const isLit = o.isLit || (() => save.lit);
   const card = discoveryCard();
   const rnd = (a, b) => a + Math.random() * (b - a);
   const anims = [];
@@ -125,9 +127,10 @@ export function buildMangrove(o) {
     const N = 260, pos = new Float32Array(N * 3);
     for (let i = 0; i < N; i++) { const a = Math.random() * 6.28, r = Math.sqrt(Math.random()) * 8; pos[i * 3] = end.x + Math.cos(a) * r; pos[i * 3 + 1] = tree.pos.y + 9 + rnd(-2.5, 4); pos[i * 3 + 2] = end.z + Math.sin(a) * r; }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    const m = new THREE.PointsMaterial({ color: '#ffe27a', size: 0.35, transparent: true, opacity: save.lit ? 1 : 0.12, blending: THREE.AdditiveBlending, depthWrite: false });
+    const dot = (() => { const c = document.createElement('canvas'); c.width = c.height = 32; const g2 = c.getContext('2d'); const gr = g2.createRadialGradient(16, 16, 0, 16, 16, 16); gr.addColorStop(0, '#fff'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g2.fillStyle = gr; g2.fillRect(0, 0, 32, 32); return new THREE.CanvasTexture(c); })();
+    const m = new THREE.PointsMaterial({ map: dot, color: '#ffe27a', size: 0.55, transparent: true, opacity: isLit() ? 1 : 0.12, blending: THREE.AdditiveBlending, depthWrite: false });
     tree.lights = new THREE.Points(g, m); group.add(tree.lights);
-    anims.push((dt, t) => { if (save.lit) m.opacity = 0.75 + Math.sin(t * 2.2) * 0.25; });
+    anims.push((dt, t) => { m.opacity = isLit() ? 0.75 + Math.sin(t * 2.2) * 0.25 : 0.12; });
   }
 
   // ---------- the river book: walk or swim close to discover ----------
@@ -138,7 +141,7 @@ export function buildMangrove(o) {
     if (save.seen.length === BOOK.length && !save.lit) {
       save.lit = true; persist();
       setTimeout(() => {
-        game.toast('✨ עץ הגחליליות התעורר!<small>מצאתם את כל יצורי הנהר · +8 צדפים</small>', 4500); game.sfx.party();
+        game.toast('📖 ספר הנהר מלא!<small>מצאתם את כל יצורי הנהר · +8 צדפים</small>', 4500); game.sfx.party();
         kids.filter((kk) => kk.player >= 0 && isJoined(kk.player)).forEach((kk) => game.spend(kk.player, -8));
       }, 7200);
     }

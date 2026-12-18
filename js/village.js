@@ -267,5 +267,5 @@ export function initVillage(o) {
     G.hudT -= dt;
     wasNear = near;
   }
-  return { update, zipUpdate, center: V };
+  return { update, zipUpdate, center: V, buffalo: () => buf.h };
 }

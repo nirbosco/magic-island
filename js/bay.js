@@ -28,6 +28,7 @@ import { buildMangrove } from './mangrove.js';
 import { buildMarket } from './market.js';
 import { initQuest } from './quest.js';
 import { initChapter1 } from './chapter1.js';
+import { initChapter2 } from './chapter2.js';
 
 const solids = []; // {x,z,r} things the kids bump into
 let building = null, minimap = null, vehicles = null, wardrobe = null, menu = null, village = null, sea = null;
@@ -1073,7 +1074,7 @@ grassField(scene, {
     const d = z - shoreZ(x); const h = heightAt(x, z);
     if (d < 10.5 || h < 1.0 || h > 9) return null;
     if (z > PATH.z0 - 3 && Math.abs(x - pathX(z)) < PATH.w) return null;
-    if (Math.hypot(x - VILLAGE.x, z - VILLAGE.z) < 15 || roadAt(x, z).d < ROAD.w) return null;
+    if (Math.hypot(x - VILLAGE.x, z - VILLAGE.z) < 15 || roadAt(x, z).d < ROAD.w || road2At(x, z).d < 5.5) return null;
     // thinner where the sand fades into grass
     if (d < 14 && Math.random() > (d - 10.5) / 3.5) return null;
     return { x, y: h - 0.03, z };
@@ -2255,7 +2256,7 @@ sea = initSea({ scene, gltf, heightAt, game, kids, isJoined: (i) => joined[i], u
 // the wider world: each region is built only when someone comes near
 let savePosT = 4;
 const regions = regionLoader({ scene, camera, kids, isJoined: (i) => joined[i] });
-regions.add({ name: 'mangrove', x: -255, z: 28, r: 125, build: (group) => buildMangrove({ group, heightAt, river: RIVER.pts, game, kids, isJoined: (i) => joined[i] }) });
+regions.add({ name: 'mangrove', x: -255, z: 28, r: 125, build: (group) => buildMangrove({ group, heightAt, river: RIVER.pts, game, kids, isJoined: (i) => joined[i], isLit: () => quest.flag('spark2') }) });
 {
   const [ax, az] = ROAD2.pts[ROAD2.pts.length - 2], [bx, bz] = ROAD2.pts[ROAD2.pts.length - 1];
   const gate = { x: bx + 3, z: bz + (bz - az) / (bx - ax) * 3, rot: Math.atan2(bx - ax, bz - az) };
@@ -2268,12 +2269,20 @@ const quest = initQuest({ game, input, kids, isJoined: (i) => joined[i], color: 
 addEventListener('keydown', (e) => { if (e.code === 'KeyJ' && mode === 'play') quest.journal(); });
 window.__quest = quest;
 // the story: prologue and chapter 1 in the bay
+let goal1 = null;
 const ch1 = initChapter1({ scene, quest, game, input, kids, joined, heightAt, shoreZ, gltf, creatures, play,
-  castle: { x: CASTLE_AT.x, y: heightAt(CASTLE_AT.x, CASTLE_AT.z) + 19, z: CASTLE_AT.z }, rumble: (i, s, ms) => input.rumble(i, s, ms), setGoal: (f) => game.setGoalOverride(f) });
+  castle: { x: CASTLE_AT.x, y: heightAt(CASTLE_AT.x, CASTLE_AT.z) + 19, z: CASTLE_AT.z }, rumble: (i, s, ms) => input.rumble(i, s, ms), setGoal: (f) => { goal1 = f; } });
 { const busy1 = game.busy; game.busy = (k) => busy1(k) || ch1.busy(); }
+// chapter 2: the village, Grandpa up the river, and the firefly tree
+const ch2 = initChapter2({ scene, quest, game, input, kids, joined, heightAt, gltf, play, rumble: (i, s, ms) => input.rumble(i, s, ms),
+  V: VILLAGE, spots: VILLAGE_SPOTS, ROAD2: ROAD2.pts, RIVER: RIVER.pts, barriers, village, menu: () => menu, ch1 });
+{ const busy2 = game.busy; game.busy = (k) => busy2(k) || ch2.busy(); }
+ch1.setHintNext((k) => ch2.hint(k));
+game.setGoalOverride(() => (goal1 && goal1()) || ch2.goal());
+window.__ch2 = ch2;
 game.bubbles = (p) => bubbles(p, 3);
 if (vehicles) vehicles.lockBoats = () => !quest.flag('boat_fixed');
-game.setStoryQuiet(() => !quest.flag('boat_fixed'));
+game.setStoryQuiet(() => true); // the chapters' characters do the talking now; the old welcome lines stay off
 window.__ch1 = ch1;
 window.__sea = sea;
 wardrobe = initWardrobe({ scene, kids, gltf: new GLTFLoader() });
@@ -2464,6 +2473,7 @@ function tick() {
   game.update(dt, t);
   quest.update(dt);
   ch1.update(dt, clockT, mode);
+  ch2.update(dt, clockT, mode);
   updateWater(dt, clockT);
   clockT = t;
   for (const c of curtains) { const u = c.m.material.uniforms.uFade; u.value += ((c.open ? 0 : 1) - u.value) * Math.min(1, dt * 1.5); c.m.visible = u.value > 0.01; }

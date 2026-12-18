@@ -430,7 +430,9 @@ export function initChapter1(o) {
   // once the chapter is done the bay's own goals (lanterns, jungle gate) take the line back
   setGoal(() => { if (F('boat_fixed')) return null; if (!F('intro')) return '✨ האי מספר לכם משהו...'; const s = stepNow(); return typeof s.goal === 'function' ? s.goal() : s.goal; });
   const hintLevel = {};
+  let hintNext = null;
   function hint(k) {
+    if (F('boat_fixed') && hintNext) { hintNext(k); return; }
     if (!F('shell') || Q.talking()) return;
     const s = stepNow(), i = STEPS.indexOf(s); const lvl = hintLevel[i] = Math.min(2, (hintLevel[i] ?? -1) + 1);
     Q.talk(k, DAD, [{ who: 'dad', text: `📞 ${s.hints[lvl]}`, voice: null }]);
@@ -471,5 +473,5 @@ export function initChapter1(o) {
   }
   // without Mom's mask you cannot go deep (the reef waits until the diving lesson)
   const canDeep = () => Q.has('mask') || F('lesson');
-  return { update, canDeep, busy: () => !!MG, debug: { raft, pickups, STEPS, stepNow, hint, rings, P, C, mg: () => MG } };
+  return { update, canDeep, flySpark, setHintNext: (f) => { hintNext = f; }, busy: () => !!MG, debug: { raft, pickups, STEPS, stepNow, hint, rings, P, C, mg: () => MG } };
 }
