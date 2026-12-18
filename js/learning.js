@@ -172,16 +172,27 @@ export class Learner {
   constructor(kid, saved = {}) {
     this.kid = kid;
     this.levels = { math: 2, reading: 2, english: 2, science: 2, puzzle: 2, ...(saved.levels || {}) };
-    this.streak = {};
+    this.streak = saved.streak || {};                 // kept between sessions, so a level doesn't reset every time the game opens
     this.stats = saved.stats || { right: 0, wrong: 0 };
+    this.seen = new Set();                            // questions asked in this session
+    this.recent = saved.recent || [];                 // the last questions from earlier sessions
   }
-  next(topic) { return TOPICS[topic](this.levels[topic], this.kid); }
+  // never the same question twice in a session (and not one of the last 60 from earlier days): draw again up to 25 times
+  next(topic) {
+    let q;
+    for (let i = 0; i < 25; i++) {
+      q = TOPICS[topic](this.levels[topic], this.kid);
+      const id = `${topic}:${q.prompt}|${q.visual || ''}|${q.choices && q.choices[q.answer]}`;
+      if (!this.seen.has(id) && !this.recent.includes(id)) { this.seen.add(id); this.recent.push(id); if (this.recent.length > 60) this.recent.shift(); break; }
+    }
+    return q;
+  }
   record(topic, ok) {
     const s = this.streak[topic] || 0;
     if (ok) { this.stats.right++; this.streak[topic] = s > 0 ? s + 1 : 1; if (this.streak[topic] >= 3) { this.levels[topic] = Math.min(6, this.levels[topic] + 1); this.streak[topic] = 0; } }
     else { this.stats.wrong++; this.streak[topic] = s < 0 ? s - 1 : -1; if (this.streak[topic] <= -2) { this.levels[topic] = Math.max(1, this.levels[topic] - 1); this.streak[topic] = 0; } }
   }
-  toJSON() { return { levels: this.levels, stats: this.stats }; }
+  toJSON() { return { levels: this.levels, stats: this.stats, streak: this.streak, recent: this.recent }; }
 }
 
 // For race gates: a quick arithmetic question with a numeric answer

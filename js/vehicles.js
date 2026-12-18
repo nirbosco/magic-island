@@ -50,7 +50,7 @@ export function initVehicles(o) {
       game.addStation({
         pos: v.pos, r: type === 'boat' ? 3.6 : 3.2,
         label: type === 'boat' ? '🛶 לנהוג בסירה' : type === 'moto' ? '🏍️ לרכוב על האופנוע' : '🛺 לנהוג בטוק-טוק',
-        ok: (k) => !k.vehicle && !k.zip && (!v.driver || (v.type === 'tuk' && !v.passenger)),
+        ok: (k) => !k.vehicle && !k.zip && (!v.driver || (v.type === 'tuk' && !v.passenger)) && !(v.type === 'boat' && api.lockBoats && api.lockBoats()),
         act: (k) => (!v.driver ? enter(k, v, 'driver') : enter(k, v, 'passenger')),
       });
     });
@@ -309,11 +309,12 @@ export function initVehicles(o) {
     race.racers.forEach((r) => { if (!r.done && r.k.vehicle !== r.v) { r.done = true; r.time = 999; } });
   }
 
-  return {
+  const api = {
     control, update, leave,
     // the race pins kids in their boat until they finish
     driving: (k) => !!k.vehicle,
     vehicles,
     debug: { race, gates, enter: (k, i, seat = 'driver') => enter(k, vehicles[i], seat), startRace },
   };
+  return api;
 }

@@ -280,6 +280,7 @@ export function initGameplay({ scene, camera, kids, input, heightAt, shoreZ, lan
       if (st.kind === 'build' && (Q.step < 4 || (building && building.active(k.player)))) continue;
       if ((st.kind === 'lantern' || st.kind === 'elephant' || st.kind === 'turtle') && LH.active) continue;
       if (st.kind === 'custom' && st.ok && !st.ok(k)) continue;
+      if (st.priority && Math.hypot(p.x - st.pos.x, p.z - st.pos.z) < st.r) return st;
       const d = Math.hypot(p.x - st.pos.x, p.z - st.pos.z);
       if (d < st.r && d < bd) { best = st; bd = d; }
     }
@@ -297,7 +298,8 @@ export function initGameplay({ scene, camera, kids, input, heightAt, shoreZ, lan
       default: return lit < lanterns.length ? `🧱 בנו בחצר הטירה · 🏮 פנסים במפרץ: ${lit}/${lanterns.length}` : '🧱 בנו בחצר הטירה שלכם';
     }
   }
-  function updateGoal() { goal.textContent = goalText(); }
+  let goalOverride = null;
+  function updateGoal() { goal.textContent = (goalOverride && goalOverride()) || goalText(); }
 
   // ---------- quiz panel ----------
   function openQuiz(p, st) {
@@ -680,13 +682,16 @@ export function initGameplay({ scene, camera, kids, input, heightAt, shoreZ, lan
   // ---------- quest triggers by place ----------
   const near = (k, P, r) => Math.hypot(k.holder.position.x - P.x, k.holder.position.z - P.z) < r;
   const cool = {};
+  let storyQuiet = () => false;
   function questTriggers(dt) {
     const act = kids.filter((k) => k.player >= 0 && isActive(k.player));
     if (!act.length) return;
-    if (!Q.heard.n_start) say('n_start', { once: true });
+    // while the chapter story runs, its own characters do the talking on the beach
+    const quiet = storyQuiet();
+    if (!Q.heard.n_start && !quiet) say('n_start', { once: true });
     for (const k of act) {
-      if (near(k, turtleSpot, 9)) say('t_hello', { once: true });
-      if (near(k, elephantSpot, 4.5)) {
+      if (!quiet && near(k, turtleSpot, 9)) say('t_hello', { once: true });
+      if (!quiet && near(k, elephantSpot, 4.5)) {
         say('e_hello', { once: true });
         if (Q.step === 0 && !(cool.el > 0)) { say('e_lanterns'); cool.el = 45; }
       }
@@ -735,6 +740,8 @@ export function initGameplay({ scene, camera, kids, input, heightAt, shoreZ, lan
     debugNextTablet(i = 0) { const R = LH.racers[i]; if (!R || R.done) return null; const T = LH.tabs.find((q) => q.cool <= 0 && q.glyph === R.w.letters[R.idx]); return T ? { x: T.home.x, z: T.home.z, g: T.glyph } : null; },
     shrineDone: (i) => Q.shrines.includes(i),
     setBuilding(b) { building = b; },
+    setStoryQuiet(f) { storyQuiet = f; },
+    setGoalOverride(f) { goalOverride = f; updateGoal(); setInterval(updateGoal, 1000); },
     setMuted(m) { if (sayAudio) sayAudio.muted = m || document.hidden; if (actx) (m || document.hidden ? actx.suspend() : actx.resume()).catch(() => {}); },
     shells: (i) => { const p = players[i]; return p && p.ks ? p.ks.shells : 0; },
     spend(i, n) { const p = players[i]; if (!p || !p.ks) return; p.ks.shells = Math.max(0, p.ks.shells - n); updateCards(); persist(); },
@@ -812,7 +819,7 @@ export function initGameplay({ scene, camera, kids, input, heightAt, shoreZ, lan
           const sp = screenOf ? screenOf(i, v) : (v.project(camera), { x: (v.x * 0.5 + 0.5) * innerWidth, y: (-v.y * 0.5 + 0.5) * innerHeight });
           el.style.display = 'block';
           el.style.left = `${sp.x}px`; el.style.top = `${sp.y}px`;
-          el.innerHTML = `<b>X</b>${st.label}`;
+          el.innerHTML = `<b>X</b>${typeof st.label === "function" ? st.label(k) : st.label}`;
         } else el.style.display = 'none';
       });
     },

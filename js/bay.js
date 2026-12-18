@@ -26,6 +26,8 @@ import { initSea } from './sea.js';
 import { regionLoader } from './regions.js';
 import { buildMangrove } from './mangrove.js';
 import { buildMarket } from './market.js';
+import { initQuest } from './quest.js';
+import { initChapter1 } from './chapter1.js';
 
 const solids = []; // {x,z,r} things the kids bump into
 let building = null, minimap = null, vehicles = null, wardrobe = null, menu = null, village = null, sea = null;
@@ -1839,7 +1841,9 @@ function swimStep(k, s, p, dt, bm) {
   const surfaceY = 0.1 + wave - headRel;
   // B: dive, A: up. Near the top you float back to the surface on your own
   const vin = bm ? 0 : (s.b ? 1 : 0) - (s.a ? 1 : 0);
-  const maxDive = Math.max(0, surfaceY - floorY - 0.35);
+  let maxDive = Math.max(0, surfaceY - floorY - 0.35);
+  // deep water waits for Mom's diving mask
+  if (typeof ch1 !== 'undefined' && !ch1.canDeep() && maxDive > 1.2) { maxDive = 1.2; if (k.dive > 1.1 && clockT - (k.maskTipT ?? -99) > 20) { k.maskTipT = clockT; game.toast('🤿 בלי מסכה אי אפשר לצלול עמוק. אמא בלגונה יכולה לעזור', 3000); } }
   if (s.bPressed && !k.dive) { k.dive = 0.05; play(k, 'swim', 0.2); bubbles(p, 6); input.rumble(k.player, 0.15, 60); }
   k.dive = Math.max(0, Math.min(maxDive, (k.dive || 0) + vin * 2.4 * dt));
   if (!vin && k.dive > 0 && k.dive < 0.8) k.dive = Math.max(0, k.dive - dt * 1.2);
@@ -2258,6 +2262,19 @@ regions.add({ name: 'mangrove', x: -255, z: 28, r: 125, build: (group) => buildM
   regions.add({ name: 'market', x: MARKET.x, z: MARKET.z, r: 40, build: (group) => buildMarket({ group, heightAt, M: MARKET, gate, game, kids, isJoined: (i) => joined[i] }) });
 }
 window.__regions = regions;
+// the quest engine: the family's bag, conversations and story flags (the story itself lives in quests.js)
+const quest = initQuest({ game, input, kids, isJoined: (i) => joined[i], color: (i) => (i === 1 ? '#ff5fa2' : '#3d8bff') });
+{ const busy0 = game.busy; game.busy = (k) => busy0(k) || quest.busy(k); }
+addEventListener('keydown', (e) => { if (e.code === 'KeyJ' && mode === 'play') quest.journal(); });
+window.__quest = quest;
+// the story: prologue and chapter 1 in the bay
+const ch1 = initChapter1({ scene, quest, game, input, kids, joined, heightAt, shoreZ, gltf, creatures, play,
+  castle: { x: CASTLE_AT.x, y: heightAt(CASTLE_AT.x, CASTLE_AT.z) + 19, z: CASTLE_AT.z }, rumble: (i, s, ms) => input.rumble(i, s, ms), setGoal: (f) => game.setGoalOverride(f) });
+{ const busy1 = game.busy; game.busy = (k) => busy1(k) || ch1.busy(); }
+game.bubbles = (p) => bubbles(p, 3);
+if (vehicles) vehicles.lockBoats = () => !quest.flag('boat_fixed');
+game.setStoryQuiet(() => !quest.flag('boat_fixed'));
+window.__ch1 = ch1;
 window.__sea = sea;
 wardrobe = initWardrobe({ scene, kids, gltf: new GLTFLoader() });
 menu = initMenu({
@@ -2349,7 +2366,7 @@ const lockTip = document.createElement('div'); lockTip.className = 'locktip'; lo
 function updateHint(dt) {
   // keyboard and mouse: let go of the mouse whenever a panel needs the cursor, and invite a click to take it back
   if (input.mode === 'kbm') {
-    const busy = mode !== 'play' || document.body.classList.contains('quizzing') || document.body.classList.contains('building') || document.body.classList.contains('in-home');
+    const busy = mode !== 'play' || document.body.classList.contains('talking') || document.body.classList.contains('quizzing') || document.body.classList.contains('building') || document.body.classList.contains('in-home');
     if (mouse.locked && busy) document.exitPointerLock && document.exitPointerLock();
     lockTip.classList.toggle('on', !mouse.locked && !busy);
   } else lockTip.classList.remove('on');
@@ -2363,7 +2380,7 @@ function updateHint(dt) {
   const kb = input.padCount === 0 && input.mode !== 'kbm';
   if (kb !== hintKb) { hintKb = kb; const l = hintEl.querySelector('.kb-line'); if (kb && !l) hintEl.insertAdjacentHTML('beforeend', '<span class="kb-line">מקלדת: WASD · רווח · E · R · Q · Tab · M · N שקט</span>'); if (!kb && l) l.remove(); }
   // a character is talking: the subtitles own the bottom of the screen, and the legend waits
-  const talking = !!document.querySelector('.say.on');
+  const talking = !!document.querySelector('.say.on, .talk.on');
   hintEl.classList.toggle('hush', talking);
   if (hintT > 0 && !talking) { hintT -= dt; if (hintT <= 0) hintEl.classList.remove('on'); }
 }
@@ -2445,6 +2462,8 @@ function tick() {
   }
   updateHint(dt);
   game.update(dt, t);
+  quest.update(dt);
+  ch1.update(dt, clockT, mode);
   updateWater(dt, clockT);
   clockT = t;
   for (const c of curtains) { const u = c.m.material.uniforms.uFade; u.value += ((c.open ? 0 : 1) - u.value) * Math.min(1, dt * 1.5); c.m.visible = u.value > 0.01; }
@@ -2492,7 +2511,7 @@ function tick() {
   updateKids(dt);
   for (const c of creatures) {
     if (c.kind === 'turtle') { c.h.position.y = c.y0 + Math.sin(t * 0.6) * 0.18; c.h.rotation.z = Math.sin(t * 0.5) * 0.015; }
-    else { c.h.scale.y = 1 + Math.sin(t * 2.2) * 0.012; c.h.rotation.y = -0.4 + Math.sin(t * 0.35) * 0.25; }
+    else if (!c.free) { c.h.scale.y = 1 + Math.sin(t * 2.2) * 0.012; c.h.rotation.y = -0.4 + Math.sin(t * 0.35) * 0.25; }
   }
   for (const l of lanterns) l.rotation.z = Math.sin(t * 1.4 + l.position.x) * 0.08;
 
