@@ -36,8 +36,8 @@ export function initChapter1(o) {
 
   // ---------- the people and creatures (portraits until the family photos arrive) ----------
   const NARR = { who: 'island', name: 'קול האי', icon: '✨', color: '#c79a2e' };
-  const DAD = { who: 'dad', name: 'אבא', icon: '📞', color: '#3d6fd8' };
-  const MOM = { who: 'mom', name: 'אמא', icon: '🏊‍♀️', color: '#1aa3a3' };
+  const DAD = { who: 'dad', name: 'אבא', icon: '📞', face: 'assets/face-dad.jpg', color: '#3d6fd8' };
+  const MOM = { who: 'mom', name: 'אמא', icon: '🏊‍♀️', face: 'assets/face-mom.jpg', color: '#1aa3a3' };
   const TURTLE = { who: 'turtle', name: 'סבתא צבה', icon: '🐢', color: '#3e9a54' };
   const PILPI = { who: 'pilpi', name: 'פילפילון', icon: '🐘', color: '#8b7fb8' };
   const OCTO = { who: 'octo', name: 'שמונה התמנון', icon: '🐙', color: '#8e4ec6' };
@@ -63,7 +63,7 @@ export function initChapter1(o) {
     g.lineWidth = 10; g.strokeStyle = color; g.stroke();
     g.fillStyle = '#2b2233'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.direction = 'rtl'; g.fillText(text, 256, 84);
     const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false, fog: false, toneMapped: false }));
-    sp.scale.set(3.2, 1, 1); return sp;
+    sp.material.toneMapped = true; sp.material.opacity = 0.92; sp.scale.set(2.2, 0.69, 1); return sp;
   }
   const anims = [];
   // something lying in the world that a kid picks up by walking into it
@@ -126,10 +126,42 @@ export function initChapter1(o) {
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 2.6), new THREE.MeshStandardMaterial({ color: '#eee' })); pole.position.set(0.6, 1.3, 0.6); raft.add(pole);
     const umb = new THREE.Mesh(new THREE.ConeGeometry(1.6, 0.6, 10), new THREE.MeshStandardMaterial({ color: '#ff7a59', roughness: 0.6 })); umb.position.set(0.6, 2.7, 0.6); raft.add(umb);
     const towel = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.05, 2), new THREE.MeshStandardMaterial({ color: '#4fc3d9' })); towel.position.set(-0.6, 0.14, -0.4); raft.add(towel);
-    const badge = nameTag('🤿 אמא', '#1aa3a3'); badge.position.set(0.6, 3.7, 0.6); badge.renderOrder = 5; raft.add(badge);
+    const badge = nameTag('🤿 אמא', '#1aa3a3'); badge.position.set(0.6, 3.35, 0.6); badge.renderOrder = 5; raft.add(badge);
     { const h = halo('rgba(120,220,255,.8)', 3.5); h.position.set(-0.4, 1.6, -0.2); raft.add(h); }
-    anims.push((dt, t) => { raft.position.y = 0.08 + Math.sin(t * 1.3) * 0.06; raft.rotation.z = Math.sin(t * 0.9) * 0.03; badge.position.y = 3.7 + Math.sin(t * 2) * 0.08; });
+    anims.push((dt, t) => { raft.position.y = 0.08 + Math.sin(t * 1.3) * 0.06; raft.rotation.z = Math.sin(t * 0.9) * 0.03; badge.position.y = 3.35 + Math.sin(t * 2) * 0.06; });
   }
+  // Mom herself, standing on the raft: waves when the kids come near, talks with her hands, cheers when they dive well
+  const momFx = { mixer: null, clips: {}, cur: null, cheerT: 0, waveT: 3, root: null };
+  gltf.load('assets/models/npc-mom-anim.glb', (g) => {
+    const root = g.scene; root.traverse((o) => { if (o.isMesh || o.isSkinnedMesh) { o.castShadow = true; o.frustumCulled = false; } });
+    root.position.set(-0.3, 0.11, -0.5); raft.add(root); momFx.root = root;
+    momFx.mixer = new THREE.AnimationMixer(root);
+    const keys = [['idle', 'idle'], ['wave', 'wave'], ['hands_open', 'talk'], ['hip', 'talk2'], ['cheer', 'cheer']];
+    g.animations.forEach((c) => {
+      const n = c.name.toLowerCase(); const hit = keys.find(([k]) => n.includes(k)); if (!hit || n.includes('swim')) return;
+      for (const tr of c.tracks) if (tr.name.endsWith('.position')) { const v = tr.values; for (let i = 0; i < v.length; i += 3) { v[i] = v[0]; v[i + 2] = v[2]; } }
+      momFx.clips[hit[1]] = momFx.mixer.clipAction(c);
+    });
+    momPlay('idle');
+  });
+  function momPlay(k) {
+    const a = momFx.clips[k]; if (!a || momFx.cur === a) return;
+    a.reset().fadeIn(0.3).play(); if (momFx.cur) momFx.cur.fadeOut(0.3); momFx.cur = a;
+  }
+  anims.push((dt) => {
+    if (!momFx.mixer) return; momFx.mixer.update(dt);
+    const near = active().map((k) => ({ k, d: Math.hypot(k.holder.position.x - RAFT.x, k.holder.position.z - RAFT.z) })).sort((a, b) => a.d - b.d)[0];
+    if (near && near.d < 30) { // turn to face the closest kid
+      const want = Math.atan2(near.k.holder.position.x - RAFT.x, near.k.holder.position.z - RAFT.z) - raft.rotation.y;
+      let dA = want - momFx.root.rotation.y; dA = Math.atan2(Math.sin(dA), Math.cos(dA)); momFx.root.rotation.y += dA * Math.min(1, dt * 3);
+    }
+    const speaking = document.querySelector('.talk.on .n')?.textContent === 'אמא';
+    momFx.cheerT -= dt; momFx.waveT -= dt;
+    if (momFx.cheerT > 0) momPlay('cheer');
+    else if (speaking) momPlay(momFx.clips.talk2 && Math.floor(performance.now() / 4000) % 2 ? 'talk2' : 'talk');
+    else if (near && near.d < 28 && !F('mom') && momFx.waveT < 0) { momPlay('wave'); if (momFx.waveT < -3) momFx.waveT = 5; }
+    else momPlay('idle');
+  });
   MOM.pos = new THREE.Vector3(RAFT.x, 0, RAFT.z); MOM.r = 6.5;
   MOM.ok = () => F('shell');
   MOM.label = () => (F('lesson') ? '💬 לדבר עם אמא' : rings.length ? '🤿 הטבעות של אמא' : '🏊‍♀️ לשחות אל אמא');
@@ -175,6 +207,7 @@ export function initChapter1(o) {
           r.got = true; scene.remove(r.m); game.sfx.catch(); rumble(k.player, 0.3, 90);
           const left = rings.filter((x) => !x.got).length;
           game.toast(left ? `🤿 ${kidName(k)} הביא${k.name === 'kid-gal' ? '' : 'ה'} טבעת! עוד ${left}` : '🤿 כל הטבעות אצלכם!', 1800);
+          if (!left) momFx.cheerT = 3;
           if (!left) setTimeout(() => Q.talk(k, MOM, [
             { text: 'וואו! אתם צוללים מעולה!', voice: 'q_mom4' },
             { text: 'ידעתם שבועות תמיד עולות למעלה? אוויר קל יותר ממים. בגלל זה גם אנחנו צריכים לעלות לנשום.', voice: 'q_mom5' },
