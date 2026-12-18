@@ -31,6 +31,9 @@ import { initChapter1 } from './chapter1.js';
 import { initChapter2 } from './chapter2.js';
 import { initChapter3 } from './chapter3.js';
 import { initChapter4 } from './chapter4.js';
+import { initChapter5 } from './chapter5.js';
+import { initChapter6 } from './chapter6.js';
+import { initChapter7 } from './chapter7.js';
 
 const solids = []; // {x,z,r} things the kids bump into
 let building = null, minimap = null, vehicles = null, wardrobe = null, menu = null, village = null, sea = null;
@@ -156,7 +159,7 @@ export function heightAt(x, z) {
   if (wW > 0) h = h * (1 - wW) + westH(x, z) * wW;
   if (wE > 0) h = h * (1 - wE) + eastH(x, z) * wE;
   // level plateaus: the temple clearing and, higher up, the kids' castle
-  for (const P of [TEMPLE, CASTLE, VILLAGE, MARKET, HARBOR, LHC, VALLEY]) {
+  for (const P of [TEMPLE, CASTLE, VILLAGE, MARKET, HARBOR, LHC, VALLEY, TERRACES, SPRINGS, PEAK]) {
     const td = Math.hypot(x - P.x, z - P.z);
     const tw = 1 - sstep(P.r * 0.75, P.r * 1.35, td);
     h = h * (1 - tw) + P.h * tw;
@@ -188,6 +191,12 @@ export function heightAt(x, z) {
   {
     const { t, d } = road3At(x, z);
     if (d < 12) { const hr = MARKET.h + (HARBOR.h - MARKET.h) * t, pw = 1 - sstep(4, 12, d); h = h * (1 - pw) + hr * pw; }
+  }
+  // the steep road up to the rice terraces, the short path west to the temple, and the climb from the springs to the peak
+  {
+    let r = road5At(x, z); if (r.d < 12) { const hr = VILLAGE.h + (TERRACES.h - VILLAGE.h) * r.t, pw = 1 - sstep(4, 12, r.d); h = h * (1 - pw) + hr * pw; }
+    r = road5bAt(x, z); if (r.d < 12) { const hr = TERRACES.h + (TEMPLE.h - TERRACES.h) * r.t, pw = 1 - sstep(4, 12, r.d); h = h * (1 - pw) + hr * pw; }
+    r = road6At(x, z); if (r.d < 10) { const hr = SPRINGS.h + (PEAK.h - SPRINGS.h) * r.t, pw = 1 - sstep(3.5, 10, r.d); h = h * (1 - pw) + hr * pw; }
   }
   // the path from the mangroves up into the waterfall valley
   {
@@ -231,7 +240,11 @@ const LHC = { x: 253, z: -3, r: 7, h: 3.2 };
 // chapter 4: the waterfall valley, north of the firefly tree, and the path that climbs to it from the mangroves
 const VALLEY = { x: -330, z: 120, r: 24, h: 7.5 };
 const EXIT4 = { x: -24, z: 138 };
-const inTown = (x, z) => Math.hypot(x - HARBOR.x, z - HARBOR.z) < HARBOR.r + 4 || Math.hypot(x - LHC.x, z - LHC.z) < LHC.r + 3 || road3At(x, z).d < 5 || road4At(x, z).d < 4.5 || Math.hypot(x - VALLEY.x, z - VALLEY.z) < 15;
+// chapter 5: the rice terraces up the hill north-east of the village; chapter 6: the hot springs and the volcano peak above them
+const TERRACES = { x: 96, z: 118, r: 20, h: 13 };
+const SPRINGS = { x: 150, z: 130, r: 13, h: 24 };
+const PEAK = { x: 184, z: 136, r: 10, h: 33 };
+const inTown = (x, z) => Math.hypot(x - HARBOR.x, z - HARBOR.z) < HARBOR.r + 4 || Math.hypot(x - LHC.x, z - LHC.z) < LHC.r + 3 || road3At(x, z).d < 5 || road4At(x, z).d < 4.5 || Math.hypot(x - VALLEY.x, z - VALLEY.z) < 15 || road5At(x, z).d < 4.5 || road5bAt(x, z).d < 4.5 || road6At(x, z).d < 4 || Math.hypot(x - TERRACES.x, z - TERRACES.z) < 17 || Math.hypot(x - SPRINGS.x, z - SPRINGS.z) < 16 || Math.hypot(x - PEAK.x, z - PEAK.z) < 22;
 function poly(pts) { const lens = []; let L = 0; for (let i = 0; i < pts.length - 1; i++) { const l = Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]); lens.push(l); L += l; } return { pts, lens, L }; }
 function polyAt(P, x, z) {
   let best = 1e9, bt = 0, acc = 0;
@@ -248,6 +261,12 @@ const RIVER = poly([[-54, -32], [-88, -26], [-124, -14], [-160, -2], [-200, 8], 
 const ROAD2 = poly([[62, 51], [96, 57], [132, 63], [170, 70]]);
 const ROAD3 = poly([[200, 56], [212, 45], [224, 34]]);
 const ROAD4 = poly([[-356, 76], [-346, 90], [-338, 102]]);
+const ROAD5 = poly([[58, 62], [74, 86], [86, 102]]);
+const ROAD5B = poly([[78, 116], [52, 110], [24, 100]]);
+const ROAD6 = poly([[160, 132], [172, 134], [180, 135]]);
+function road5At(x, z) { return x < 46 || x > 98 || z < 50 || z > 114 ? FAR : polyAt(ROAD5, x, z); }
+function road5bAt(x, z) { return x < 12 || x > 90 || z < 88 || z > 128 ? FAR : polyAt(ROAD5B, x, z); }
+function road6At(x, z) { return x < 150 || x > 192 || z < 120 || z > 148 ? FAR : polyAt(ROAD6, x, z); }
 function road4At(x, z) { return x < -372 || x > -322 || z < 64 || z > 112 ? FAR : polyAt(ROAD4, x, z); }
 function road3At(x, z) { return x < 190 || x > 235 || z < 25 || z > 66 ? FAR : polyAt(ROAD3, x, z); }
 const FAR = { d: 1e9, t: 0 };
@@ -383,6 +402,11 @@ function terrainColors(tg) {
     c.lerp(new THREE.Color('#b08b5c'), 0.85 * (1 - sstep(2.2, 4.8, road2At(x, z).d)));
     c.lerp(new THREE.Color('#b08b5c'), 0.85 * (1 - sstep(2.2, 4.8, road3At(x, z).d)));
     c.lerp(new THREE.Color('#a8865a'), 0.8 * (1 - sstep(2.0, 4.4, road4At(x, z).d)));
+    for (const rd of [road5At(x, z), road5bAt(x, z)]) c.lerp(new THREE.Color('#a8865a'), 0.8 * (1 - sstep(2.0, 4.4, rd.d)));
+    c.lerp(new THREE.Color('#5a5049'), 0.8 * (1 - sstep(1.8, 3.8, road6At(x, z).d)));
+    { const td = Math.hypot(x - TERRACES.x, z - TERRACES.z); if (td < TERRACES.r) c.lerp(new THREE.Color('#8cc94f'), 0.7 * (1 - sstep(TERRACES.r * 0.7, TERRACES.r, td))); }
+    { const sd = Math.hypot(x - SPRINGS.x, z - SPRINGS.z); if (sd < SPRINGS.r + 6) c.lerp(new THREE.Color('#9a948a'), 0.75 * (1 - sstep(SPRINGS.r * 0.6, SPRINGS.r + 6, sd))); }
+    { const pd = Math.hypot(x - PEAK.x, z - PEAK.z); if (pd < PEAK.r + 14) c.lerp(new THREE.Color('#3f3936'), 0.85 * (1 - sstep(PEAK.r, PEAK.r + 14, pd))); }
     { const vd = Math.hypot(x - VALLEY.x, z - VALLEY.z); if (vd < VALLEY.r) c.lerp(new THREE.Color('#6fae5a'), 0.6 * (1 - sstep(VALLEY.r * 0.6, VALLEY.r, vd))); }
     { const hd = Math.hypot(x - HARBOR.x, z - HARBOR.z); if (hd < HARBOR.r) c.lerp(new THREE.Color('#c9b89a'), 0.8 * (1 - sstep(HARBOR.r * 0.6, HARBOR.r, hd))); }
     col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
@@ -2247,7 +2271,7 @@ const game = initGameplay({
     buildSpot: { x: BUILD_ZONE.x, z: BUILD_ZONE.z, r: 9 },
     shrines: SHRINES,
     tabletArea: { x: 0, z: TEMPLE.z - 12, r0: 3, r1: 11 },
-    extraPois: [{ x: -372, z: 60, icon: '🌳', size: 14 }, { x: -200, z: 8, icon: '🛶', size: 12 }, { x: MARKET.x, z: MARKET.z, icon: '🏮', size: 14 }, { x: HARBOR.x, z: HARBOR.z, icon: '🏙️', size: 14 }, { x: LHC.x, z: LHC.z, icon: '🗼', size: 13 }, { x: VALLEY.x, z: VALLEY.z + 20, icon: '💎', size: 13 }, { x: 0, z: -62, icon: '🐠', size: 14 }, { x: VILLAGE.x, z: VILLAGE.z, icon: '🏘️', size: 14 }, { x: 21, z: TEMPLE.z + 6, icon: '💦', size: 10 }, { x: -11, z: 129, icon: '💦', size: 10 }, { x: -17, z: TEMPLE.z + 2, icon: '🌳', size: 12 }],
+    extraPois: [{ x: -372, z: 60, icon: '🌳', size: 14 }, { x: -200, z: 8, icon: '🛶', size: 12 }, { x: MARKET.x, z: MARKET.z, icon: '🏮', size: 14 }, { x: HARBOR.x, z: HARBOR.z, icon: '🏙️', size: 14 }, { x: LHC.x, z: LHC.z, icon: '🗼', size: 13 }, { x: VALLEY.x, z: VALLEY.z + 20, icon: '💎', size: 13 }, { x: TERRACES.x, z: TERRACES.z, icon: '🌾', size: 13 }, { x: SPRINGS.x, z: SPRINGS.z, icon: '♨️', size: 12 }, { x: PEAK.x, z: PEAK.z, icon: '🌋', size: 14 }, { x: 0, z: -62, icon: '🐠', size: 14 }, { x: VILLAGE.x, z: VILLAGE.z, icon: '🏘️', size: 14 }, { x: 21, z: TEMPLE.z + 6, icon: '💦', size: 10 }, { x: -11, z: 129, icon: '💦', size: 10 }, { x: -17, z: TEMPLE.z + 2, icon: '🌳', size: 12 }],
     onStep: (n, silent) => questVisuals(n, silent),
     onShrine: (i) => { shrineGlow[i].intensity = 6; },
   },
@@ -2314,11 +2338,30 @@ const ch4 = initChapter4({ scene, quest, game, input, kids, joined, heightAt, gl
   VALLEY, ROAD4: ROAD4.pts, EXIT4, barriers, ch1 });
 { const busy4 = game.busy; game.busy = (k) => busy4(k) || ch4.busy(); }
 window.__ch4 = ch4;
-const storyChapters = [ch2, ch3, ch4];
-const doneFlags = ['ch2_done', 'ch3_done', 'ch4_done'];
+// chapter 5: the rice terraces, Karni's taxi and the waking temple
+const ch5 = initChapter5({ scene, quest, game, input, kids, joined, heightAt, gltf, play, rumble: (i, s, ms) => input.rumble(i, s, ms),
+  TERRACES, TEMPLE, CASTLE, VILLAGE, MARKET, HARBOR, VALLEY, FTREE: { x: RIVER.pts[RIVER.pts.length - 1][0] + 6, z: RIVER.pts[RIVER.pts.length - 1][1] + 6 }, barriers, ch1,
+  wakeTemple: () => { templeAwake = true; upCurtain.open = true; } });
+{ const busy5 = game.busy; game.busy = (k) => busy5(k) || ch5.busy(); }
+window.__ch5 = ch5;
+// chapter 6: the cable car, the monkey spa, the anti-cold soup and Ananos on the peak
+const ch6 = initChapter6({ scene, quest, game, input, kids, joined, heightAt, gltf, play, rumble: (i, s, ms) => input.rumble(i, s, ms),
+  TERRACES, SPRINGS, PEAK, ROAD6: ROAD6.pts, RIVER_BANK: { x: -200, z: 16 }, CHEF_AT: { x: 207.1, z: 76.8 },
+  CASTLE_YARD: { x: 0, z: CASTLE.z - 8, y: heightAt(0, CASTLE.z - 8) }, barriers, ch1 });
+{ const busy6 = game.busy; game.busy = (k) => busy6(k) || ch6.busy(); }
+window.__ch6 = ch6;
+// the finale: invitations, the six lantern doors, everybody arrives, a thousand lanterns
+const ch7 = initChapter7({ scene, quest, game, input, kids, joined, heightAt, gltf, play, rumble: (i, s, ms) => input.rumble(i, s, ms), CASTLE, ch1,
+  YARD: { x: 0, z: CASTLE.z - 8 },
+  launchLanterns: (n) => { for (let i = 0; i < n; i++) { const m = skyLanterns[Math.floor(Math.random() * skyLanterns.length)]; if (!m) return; m.position.set(-14 + Math.random() * 28, CASTLE.h + 1 + Math.random() * 3, CASTLE.z - 14 + Math.random() * 12); m.userData.v = 1.4 + Math.random() * 1.4; } } });
+{ const busy7 = game.busy; game.busy = (k) => busy7(k) || ch7.busy(); }
+window.__ch7 = ch7;
+const storyChapters = [ch2, ch3, ch4, ch5, ch6, ch7];
+const doneFlags = ['ch2_done', 'ch3_done', 'ch4_done', 'ch5_done', 'ch6_done', 'game_done'];
 const curChapter = () => storyChapters[Math.max(0, doneFlags.findIndex((f) => !quest.flag(f)))] || storyChapters[storyChapters.length - 1];
 ch1.setHintNext((k) => curChapter().hint(k));
-game.setGoalOverride(() => (goal1 && goal1()) || storyChapters.map((c) => c.goal()).find(Boolean) || null);
+game.setGoalOverride(() => (goal1 && goal1()) || storyChapters.map((c) => c.goal()).find(Boolean) || (quest.flag('game_done') ? '🏆 האי שלכם! בונים בחצר הטירה, חוקרים ואוספים צדפים' : null));
+quest.drawBag && quest.drawBag(); // items are registered by the chapters; redraw a saved bag now that they are known
 window.__ch2 = ch2;
 game.bubbles = (p) => bubbles(p, 3);
 if (vehicles) vehicles.lockBoats = () => !quest.flag('boat_fixed');
@@ -2516,6 +2559,9 @@ function tick() {
   ch2.update(dt, clockT, mode);
   ch3.update(dt, clockT, mode);
   ch4.update(dt, clockT, mode);
+  ch5.update(dt, clockT, mode);
+  ch6.update(dt, clockT, mode);
+  ch7.update(dt, clockT, mode);
   updateWater(dt, clockT);
   clockT = t;
   for (const c of curtains) { const u = c.m.material.uniforms.uFade; u.value += ((c.open ? 0 : 1) - u.value) * Math.min(1, dt * 1.5); c.m.visible = u.value > 0.01; }
