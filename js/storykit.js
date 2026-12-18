@@ -172,5 +172,5 @@ export function storyKit(o) {
     }
   }
   return { F, active, kidOf, kidName, kb, btn, sw, bagKey, anims, emojiSprite, halo, nameTag, sign, loadModel, actor, faceTo, nearest, speaking,
-    pickup, speakHe, overlay, closeMG, setMG, mg: () => MG, stepper, pressed, tone, quiz, goals, count, bump, update };
+    pickup, pickups, speakHe, overlay, closeMG, setMG, mg: () => MG, stepper, pressed, tone, quiz, goals, count, bump, update };
 }

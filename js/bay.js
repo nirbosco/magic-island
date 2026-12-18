@@ -30,6 +30,7 @@ import { initQuest } from './quest.js';
 import { initChapter1 } from './chapter1.js';
 import { initChapter2 } from './chapter2.js';
 import { initChapter3 } from './chapter3.js';
+import { initChapter4 } from './chapter4.js';
 
 const solids = []; // {x,z,r} things the kids bump into
 let building = null, minimap = null, vehicles = null, wardrobe = null, menu = null, village = null, sea = null;
@@ -155,7 +156,7 @@ export function heightAt(x, z) {
   if (wW > 0) h = h * (1 - wW) + westH(x, z) * wW;
   if (wE > 0) h = h * (1 - wE) + eastH(x, z) * wE;
   // level plateaus: the temple clearing and, higher up, the kids' castle
-  for (const P of [TEMPLE, CASTLE, VILLAGE, MARKET, HARBOR, LHC]) {
+  for (const P of [TEMPLE, CASTLE, VILLAGE, MARKET, HARBOR, LHC, VALLEY]) {
     const td = Math.hypot(x - P.x, z - P.z);
     const tw = 1 - sstep(P.r * 0.75, P.r * 1.35, td);
     h = h * (1 - tw) + P.h * tw;
@@ -187,6 +188,11 @@ export function heightAt(x, z) {
   {
     const { t, d } = road3At(x, z);
     if (d < 12) { const hr = MARKET.h + (HARBOR.h - MARKET.h) * t, pw = 1 - sstep(4, 12, d); h = h * (1 - pw) + hr * pw; }
+  }
+  // the path from the mangroves up into the waterfall valley
+  {
+    const { t, d } = road4At(x, z);
+    if (d < 12) { const hr = 1.2 + (VALLEY.h - 1.2) * t, pw = 1 - sstep(4, 12, d); h = h * (1 - pw) + hr * pw; }
   }
   // the river: a channel from the bay through the west headland into the mangroves, with low banks to walk along
   {
@@ -222,7 +228,10 @@ const MARKET = { x: 198, z: 74, r: 30, h: 5.4 };
 // chapter 3: Mango Harbor, a little town on the south-east coast, and its lighthouse on a cape
 const HARBOR = { x: 232, z: 22, r: 22, h: 2.4 };
 const LHC = { x: 253, z: -3, r: 7, h: 3.2 };
-const inTown = (x, z) => Math.hypot(x - HARBOR.x, z - HARBOR.z) < HARBOR.r + 4 || Math.hypot(x - LHC.x, z - LHC.z) < LHC.r + 3 || road3At(x, z).d < 5;
+// chapter 4: the waterfall valley, north of the firefly tree, and the path that climbs to it from the mangroves
+const VALLEY = { x: -330, z: 120, r: 24, h: 7.5 };
+const EXIT4 = { x: -24, z: 138 };
+const inTown = (x, z) => Math.hypot(x - HARBOR.x, z - HARBOR.z) < HARBOR.r + 4 || Math.hypot(x - LHC.x, z - LHC.z) < LHC.r + 3 || road3At(x, z).d < 5 || road4At(x, z).d < 4.5 || Math.hypot(x - VALLEY.x, z - VALLEY.z) < 15;
 function poly(pts) { const lens = []; let L = 0; for (let i = 0; i < pts.length - 1; i++) { const l = Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]); lens.push(l); L += l; } return { pts, lens, L }; }
 function polyAt(P, x, z) {
   let best = 1e9, bt = 0, acc = 0;
@@ -238,6 +247,8 @@ function polyAt(P, x, z) {
 const RIVER = poly([[-54, -32], [-88, -26], [-124, -14], [-160, -2], [-200, 8], [-245, 12], [-290, 24], [-335, 40], [-372, 56]]);
 const ROAD2 = poly([[62, 51], [96, 57], [132, 63], [170, 70]]);
 const ROAD3 = poly([[200, 56], [212, 45], [224, 34]]);
+const ROAD4 = poly([[-356, 76], [-346, 90], [-338, 102]]);
+function road4At(x, z) { return x < -372 || x > -322 || z < 64 || z > 112 ? FAR : polyAt(ROAD4, x, z); }
 function road3At(x, z) { return x < 190 || x > 235 || z < 25 || z > 66 ? FAR : polyAt(ROAD3, x, z); }
 const FAR = { d: 1e9, t: 0 };
 export function riverAt(x, z) { return x > -40 || z > 100 || z < -60 ? FAR : polyAt(RIVER, x, z); }
@@ -371,6 +382,8 @@ function terrainColors(tg) {
     if (md < 22) c.lerp(new THREE.Color('#c9a77a'), 0.8 * (1 - sstep(17, 22, md)));
     c.lerp(new THREE.Color('#b08b5c'), 0.85 * (1 - sstep(2.2, 4.8, road2At(x, z).d)));
     c.lerp(new THREE.Color('#b08b5c'), 0.85 * (1 - sstep(2.2, 4.8, road3At(x, z).d)));
+    c.lerp(new THREE.Color('#a8865a'), 0.8 * (1 - sstep(2.0, 4.4, road4At(x, z).d)));
+    { const vd = Math.hypot(x - VALLEY.x, z - VALLEY.z); if (vd < VALLEY.r) c.lerp(new THREE.Color('#6fae5a'), 0.6 * (1 - sstep(VALLEY.r * 0.6, VALLEY.r, vd))); }
     { const hd = Math.hypot(x - HARBOR.x, z - HARBOR.z); if (hd < HARBOR.r) c.lerp(new THREE.Color('#c9b89a'), 0.8 * (1 - sstep(HARBOR.r * 0.6, HARBOR.r, hd))); }
     col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
   }
@@ -2234,7 +2247,7 @@ const game = initGameplay({
     buildSpot: { x: BUILD_ZONE.x, z: BUILD_ZONE.z, r: 9 },
     shrines: SHRINES,
     tabletArea: { x: 0, z: TEMPLE.z - 12, r0: 3, r1: 11 },
-    extraPois: [{ x: -372, z: 60, icon: '🌳', size: 14 }, { x: -200, z: 8, icon: '🛶', size: 12 }, { x: MARKET.x, z: MARKET.z, icon: '🏮', size: 14 }, { x: HARBOR.x, z: HARBOR.z, icon: '🏙️', size: 14 }, { x: LHC.x, z: LHC.z, icon: '🗼', size: 13 }, { x: 0, z: -62, icon: '🐠', size: 14 }, { x: VILLAGE.x, z: VILLAGE.z, icon: '🏘️', size: 14 }, { x: 21, z: TEMPLE.z + 6, icon: '💦', size: 10 }, { x: -11, z: 129, icon: '💦', size: 10 }, { x: -17, z: TEMPLE.z + 2, icon: '🌳', size: 12 }],
+    extraPois: [{ x: -372, z: 60, icon: '🌳', size: 14 }, { x: -200, z: 8, icon: '🛶', size: 12 }, { x: MARKET.x, z: MARKET.z, icon: '🏮', size: 14 }, { x: HARBOR.x, z: HARBOR.z, icon: '🏙️', size: 14 }, { x: LHC.x, z: LHC.z, icon: '🗼', size: 13 }, { x: VALLEY.x, z: VALLEY.z + 20, icon: '💎', size: 13 }, { x: 0, z: -62, icon: '🐠', size: 14 }, { x: VILLAGE.x, z: VILLAGE.z, icon: '🏘️', size: 14 }, { x: 21, z: TEMPLE.z + 6, icon: '💦', size: 10 }, { x: -11, z: 129, icon: '💦', size: 10 }, { x: -17, z: TEMPLE.z + 2, icon: '🌳', size: 12 }],
     onStep: (n, silent) => questVisuals(n, silent),
     onShrine: (i) => { shrineGlow[i].intensity = 6; },
   },
@@ -2296,8 +2309,16 @@ const ch3 = initChapter3({ scene, quest, game, input, kids, joined, heightAt, gl
   HARBOR, LHC, ROAD3: ROAD3.pts, MARKET, barriers, ch1, castle: { x: CASTLE_AT.x, y: heightAt(CASTLE_AT.x, CASTLE_AT.z) + 19, z: CASTLE_AT.z } });
 { const busy3 = game.busy; game.busy = (k) => busy3(k) || ch3.busy(); }
 window.__ch3 = ch3;
-ch1.setHintNext((k) => (quest.flag('ch2_done') ? ch3.hint(k) : ch2.hint(k)));
-game.setGoalOverride(() => (goal1 && goal1()) || ch2.goal() || ch3.goal());
+// chapter 4: the waterfall valley and the crystal cave
+const ch4 = initChapter4({ scene, quest, game, input, kids, joined, heightAt, gltf, play, rumble: (i, s, ms) => input.rumble(i, s, ms),
+  VALLEY, ROAD4: ROAD4.pts, EXIT4, barriers, ch1 });
+{ const busy4 = game.busy; game.busy = (k) => busy4(k) || ch4.busy(); }
+window.__ch4 = ch4;
+const storyChapters = [ch2, ch3, ch4];
+const doneFlags = ['ch2_done', 'ch3_done', 'ch4_done'];
+const curChapter = () => storyChapters[Math.max(0, doneFlags.findIndex((f) => !quest.flag(f)))] || storyChapters[storyChapters.length - 1];
+ch1.setHintNext((k) => curChapter().hint(k));
+game.setGoalOverride(() => (goal1 && goal1()) || storyChapters.map((c) => c.goal()).find(Boolean) || null);
 window.__ch2 = ch2;
 game.bubbles = (p) => bubbles(p, 3);
 if (vehicles) vehicles.lockBoats = () => !quest.flag('boat_fixed');
@@ -2494,6 +2515,7 @@ function tick() {
   ch1.update(dt, clockT, mode);
   ch2.update(dt, clockT, mode);
   ch3.update(dt, clockT, mode);
+  ch4.update(dt, clockT, mode);
   updateWater(dt, clockT);
   clockT = t;
   for (const c of curtains) { const u = c.m.material.uniforms.uFade; u.value += ((c.open ? 0 : 1) - u.value) * Math.min(1, dt * 1.5); c.m.visible = u.value > 0.01; }
