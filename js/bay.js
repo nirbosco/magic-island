@@ -34,9 +34,10 @@ import { initChapter4 } from './chapter4.js';
 import { initChapter5 } from './chapter5.js';
 import { initChapter6 } from './chapter6.js';
 import { initChapter7 } from './chapter7.js';
+import { initMedia } from './media.js';
 
 const solids = []; // {x,z,r} things the kids bump into
-let building = null, minimap = null, vehicles = null, wardrobe = null, menu = null, village = null, sea = null;
+let building = null, minimap = null, vehicles = null, wardrobe = null, menu = null, village = null, sea = null, media = null;
 let playerCount = 2; // set on the home screen: a player past this number never joins by accident
 const climbs = []; // vine-covered rock pillars the kids can climb
 const barriers = []; // story gates: a segment { ax, az, bx, bz, w, locked() }
@@ -1937,7 +1938,6 @@ function updateWater(dt, t) {
 const tmpV = new THREE.Vector3();
 let frameNo = 0;
 function updatePlayers(dt) {
-  input.update();
   const fwd = new THREE.Vector3(), right = new THREE.Vector3();
   const swaps = [];
   for (const k of kids) {
@@ -2374,6 +2374,7 @@ menu = initMenu({
   leaveVehicle: (k) => vehicles && vehicles.leave(k),
   isMuted: () => localStorage.getItem('magic-bay-muted') === '1',
   toggleMute: () => toggleMute(),
+  openFilms: () => media && media.gallery.show(),
   onOpen: () => { mode = 'menu'; cinematic = false; joined.fill(false); kids.forEach(refreshRing); },
   onStart: ({ count, pick, ctrl }) => {
     playerCount = count;
@@ -2387,6 +2388,8 @@ menu = initMenu({
     if (count === 1) { const tag = kids.find((k) => k.player < 0 && k.name !== 'kid-shai') || kids.find((k) => k.player < 0); if (tag) tag.player = 1; }
     joined.fill(false); for (let i = 0; i < count; i++) joined[i] = true;
     idleFor.fill(0); lastActive = 0; kids.forEach(refreshRing); game.swapped();
+    // a brand-new family starts with the opening film
+    if (media && !media.seen(0) && !localStorage.getItem('magic-bay-pos')) media.play(0);
     // pick up where the family stopped: every kid goes back to where they last stood
     try {
       const P = JSON.parse(localStorage.getItem('magic-bay-pos') || 'null');
@@ -2400,6 +2403,21 @@ menu = initMenu({
   },
 });
 window.__menu = menu;
+// the music follows the lead kid: the bay, the jungle paths, the towns, under the sea, the mountain, and the festival
+function musicZone() {
+  if (mode === 'menu') return 'theme';
+  const k = kids.find((kk) => kk.player === lastActive) || kids[0]; if (!k) return 'bay';
+  if (k.swim && (k.dive || 0) > 0.4) return 'sea';
+  const { x, z } = k.holder.position, d = (P) => Math.hypot(x - P.x, z - P.z);
+  if (quest.chapter() >= 7 && d(CASTLE) < 45) return 'theme';
+  if (d(PEAK) < 45 || d(SPRINGS) < 35) return 'peak';
+  if (d(VILLAGE) < 40 || d(MARKET) < 48 || d(HARBOR) < 48 || d(LHC) < 32) return 'town';
+  if (x < -45 || d(TEMPLE) < 42 || d(VALLEY) < 60 || d(TERRACES) < 38 || (z > 18 && Math.abs(x) < 30)) return 'jungle';
+  return 'bay';
+}
+media = initMedia({ input, quest, isMuted: () => localStorage.getItem('magic-bay-muted') === '1', zone: musicZone, onBusy: () => {} });
+{ const setCh = quest.setChapter; quest.setChapter = (n) => { const old = quest.chapter(); setCh(n); if (n > old) media.chapterDone(n - 1); }; }
+window.__media = media;
 building = initBuilding({
   scene, tex: (u) => tex(u), zone: BUILD_ZONE, groundAt: (x, z) => heightAt(x, z), input,
   getShells: (i) => game.shells(i), spendShells: (i, n) => game.spend(i, n), toast: (h) => game.toast(h), sfx: game.sfx, kidsRef: () => kids,
@@ -2534,12 +2552,16 @@ function updateBuddies() {
 function tick() {
   const dt = Math.min(clock.getDelta(), 0.05);
   const t = clock.elapsedTime;
+  input.update();
+  if (media) media.update(dt);
+  const filmOn = !!(media && media.active());
+  const cmode = filmOn ? 'film' : mode;
   causticUniforms.uTime.value = t;
   waterMat.uniforms.uTime.value = t;
 
-  updatePlayers(dt);
+  if (!filmOn) updatePlayers(dt);
   if (vehicles) vehicles.update(dt, clockT);
-  if (menu) menu.update(dt);
+  if (menu && !filmOn) menu.update(dt);
   if (wardrobe) wardrobe.update(dt, clockT);
   if (village) village.update(dt, clockT);
   if (sea) sea.update(dt, clockT);
@@ -2553,15 +2575,14 @@ function tick() {
     localStorage.setItem('magic-bay-pos', JSON.stringify(P));
   }
   updateHint(dt);
-  game.update(dt, t);
-  quest.update(dt);
-  ch1.update(dt, clockT, mode);
-  ch2.update(dt, clockT, mode);
-  ch3.update(dt, clockT, mode);
-  ch4.update(dt, clockT, mode);
-  ch5.update(dt, clockT, mode);
-  ch6.update(dt, clockT, mode);
-  ch7.update(dt, clockT, mode);
+  if (!filmOn) { game.update(dt, t); quest.update(dt); }
+  ch1.update(dt, clockT, cmode);
+  ch2.update(dt, clockT, cmode);
+  ch3.update(dt, clockT, cmode);
+  ch4.update(dt, clockT, cmode);
+  ch5.update(dt, clockT, cmode);
+  ch6.update(dt, clockT, cmode);
+  ch7.update(dt, clockT, cmode);
   updateWater(dt, clockT);
   clockT = t;
   for (const c of curtains) { const u = c.m.material.uniforms.uFade; u.value += ((c.open ? 0 : 1) - u.value) * Math.min(1, dt * 1.5); c.m.visible = u.value > 0.01; }

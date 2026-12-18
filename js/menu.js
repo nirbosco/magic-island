@@ -76,7 +76,7 @@ export function initMenu(o) {
   const hasPad = () => (navigator.getGamepads ? Array.from(navigator.getGamepads()) : []).some(Boolean);
   const isXbox = /Xbox/i.test(navigator.userAgent);
   const S = { on: false, ctrl: isXbox ? 'pad' : saved.ctrl || (hasPad() ? 'pad' : 'kbm'), count: saved.count || 1, pick: saved.pick || ['gal', 'or'], focus: [1, 0], preview: [{}, {}], msg: ['', ''], rep: [0, 0] };
-  const ROWS = [['count', 'kid', 'head', 'hat', 'back', 'pet', 'ctrl', 'sound', 'fresh', 'go'], ['kid', 'head', 'hat', 'back', 'pet', 'go']];
+  const ROWS = [['count', 'kid', 'head', 'hat', 'back', 'pet', 'ctrl', 'sound', 'films', 'fresh', 'go'], ['kid', 'head', 'hat', 'back', 'pet', 'go']];
   const kidObj = (id) => kids.find((k) => k.name === `kid-${id}`);
   const shellsOf = (id) => (game.kidShells ? game.kidShells(id) : 0);
 
@@ -104,6 +104,7 @@ export function initMenu(o) {
     const f0 = ROWS[0][S.focus[0]];
     h += `<div class="help">${S.ctrl === 'kbm' ? 'לוחצים על החיצים בעכבר · Enter להתחיל' : '<i class="g">⬆⬇</i> לבחור שורה · <i class="g">⬅➡</i> להחליף · <i class="g" style="background:#2fb24a">A</i> להתחיל · <i class="g" style="background:#e5534b">B</i> לבטל · <i class="g">LB RB</i> ילד אחר'}</div>
       <div class="bottom"><button class="btn snd ${f0 === 'ctrl' ? 'focus' : ''}" data-act="ctrl" style="--fc:${COLORS[0]}">${S.ctrl === 'kbm' ? '⌨️🖱️ מקלדת ועכבר' : '🎮 שלטים'}</button><button class="btn snd ${f0 === 'sound' ? 'focus' : ''}" data-act="sound" style="--fc:${COLORS[0]}">${isMuted() ? '🔇 קול כבוי' : '🔊 קול דולק'}</button>
+      <button class="btn snd ${f0 === 'films' ? 'focus' : ''}" data-act="films" style="--fc:${COLORS[0]}">🎬 הסרטים</button>
       <button class="btn snd ${f0 === 'fresh' ? 'focus' : ''} ${S.fresh ? 'warn' : ''}" data-act="fresh" style="--fc:${COLORS[0]}">${S.fresh ? '⚠️ לחצו שוב: הכול יימחק' : '✨ משחק חדש'}</button>
       <button class="btn go ${f0 === 'go' ? 'focus' : ''}" data-act="go" style="--fc:${COLORS[0]}"><span class="a">A</span>${hasSave() ? 'ממשיכים מאיפה שעצרנו' : 'יאללה לשחק!'}</button></div>`;
     root.innerHTML = h;
@@ -116,6 +117,7 @@ export function initMenu(o) {
     else if (b.dataset.act === 'ctrl') setCtrl(S.ctrl === 'kbm' ? 'pad' : 'kbm');
     else if (b.dataset.act === 'go') start();
     else if (b.dataset.act === 'fresh') fresh();
+    else if (b.dataset.act === 'films') { o.openFilms && o.openFilms(); }
     b.blur();
   });
 
@@ -236,6 +238,7 @@ export function initMenu(o) {
         else if (row === 'ctrl') setCtrl(S.ctrl === 'kbm' ? 'pad' : 'kbm');
         else if (row === 'count') setCount(S.count === 1 ? 2 : 1);
         else if (row === 'fresh') fresh();
+        else if (row === 'films') { o.openFilms && o.openFilms(); }
         else { start(); return; }
       }
       if (s.startPressed) { start(); return; }
