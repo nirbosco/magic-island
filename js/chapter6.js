@@ -165,7 +165,7 @@ export function initChapter6(o) {
 
   // ---------- the peak: Ananos ----------
   const ana = { g: null };
-  K.loadModel('npc-ananos', 6.5, 'height', 0.62).then((g) => { if (!g) return; ana.g = g; scene.add(g); });
+  K.loadModel('npc-ananos', 6.5, 'height', 0.4).then((g) => { if (!g) return; ana.g = g; scene.add(g); });
   const drizzle = Array.from({ length: 8 }, (_, i) => { const s = K.emojiSprite('💧', 0.4); scene.add(s); return s; });
   const greyCloud = [0, 1, 2].map((i) => { const h = K.halo('rgba(120,125,140,1)', 22); h.material.blending = THREE.NormalBlending; h.material.opacity = 0.35; scene.add(h); return h; });
   K.anims.push((dt, t) => {

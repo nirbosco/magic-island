@@ -153,5 +153,5 @@ export function initChapter7(o) {
     { when: () => !F('game_done'), goal: '🏮 משחררים את הפנסים!', hints: ['לוחצים A שוב ושוב.', 'עשרים פנסים לשמיים.', 'כולם יכולים ללחוץ ביחד.'] },
   ];
   const G = K.goals(on, STEPS, DAD);
-  return { update: (dt, t, mode) => K.update(dt, t, mode), goal: G.goal, hint: G.hint, busy: () => !!K.mg(), debug: { K, YARD, mg: K.mg, guests } };
+  return { update: (dt, t, mode) => K.update(dt, t, mode), goal: G.goal, hint: G.hint, busy: () => !!K.mg(), debug: { K, YARD, mg: K.mg, guests, launch: launchLanterns } };
 }
