@@ -46,7 +46,7 @@ export function initMedia({ input, quest, isMuted, zone, onBusy }) {
     playing = n; galleryAfter = fromGallery; startedAt = performance.now();
     box.classList.add('on'); box.classList.remove('needtap'); onBusy(true);
     music.duck(true);
-    video.src = `assets/video/ch${n}.mp4`; video.currentTime = 0; video.muted = silent();
+    video.src = `assets/video/ch${n}.mp4?v=2`; video.currentTime = 0; video.muted = silent();
     const p = video.play();
     // without a click on the page the browser may refuse sound; then the film plays silently (it has subtitles)
     if (p) p.catch(() => { video.muted = true; video.play().catch(() => box.classList.add('needtap')); });

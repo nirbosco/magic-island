@@ -110,7 +110,13 @@ export function initChapter1(o) {
   ]), 700); } });
   function intro() {
     const k = lead(); if (!k || F('intro')) return;
-    Q.talk(k, NARR, [
+    if (window.__media && window.__media.active && window.__media.active()) { setTimeout(intro, 800); return; } // wait for the film to end
+    // after the opening film the story is already told: the island only points the kids to their backpack
+    const film = !!(window.__media && window.__media.seen && window.__media.seen(0));
+    Q.talk(k, NARR, film ? [
+      { who: 'island', text: 'קודם כול, התרמיל שלכם נפל ליד הסלעים בחוף. לכו להביא אותו.', voice: 'q_n4' },
+      { set: 'intro' },
+    ] : [
       { who: 'island', text: 'רגע לפני שהסירה הגיעה לחוף, מההר נשמע אַ... אַ... אַפְּצִ\'ייי ענקי!', voice: 'q_n1' },
       { who: 'island', text: 'הרוח העיפה את כל המשפחה לכל עבר, והפנס הגדול של הטירה נכבה. שישה ניצוצות נפלו בפינות האי.', voice: 'q_n2' },
       { who: 'island', text: 'בלי הפנס הגדול אף אחד לא ימצא את הדרך לטירה. מצאו את המשפחה, אספו את הניצוצות והדליקו אותו לפני ליל הפנסים.', voice: 'q_n3' },
