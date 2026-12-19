@@ -56,7 +56,7 @@ function segDist(x, z, o) {
 const isXbox = /Xbox/i.test(navigator.userAgent);
 const isSafari = /^((?!chrome|chromium|android|edg).)*safari/i.test(navigator.userAgent);
 const params = new URLSearchParams(location.search);
-const Q = (params.get('q') || (isXbox ? 'medium' : 'high'));
+const Q = (params.get('q') || (isXbox ? 'low' : 'high'));
 const QUALITY = {
   low: { dpr: 0.75, shadows: 1024, bushes: 260, bloom: false, terrainSeg: 160, flies: 120 },
   medium: { dpr: 1.0, shadows: 2048, bushes: 480, bloom: true, terrainSeg: 220, flies: 220 },
@@ -67,6 +67,7 @@ const QUALITY = {
 let renderer;
 try {
   renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
+  renderer.domElement.addEventListener('webglcontextlost', () => window.__diag?.('graphics memory ran out (WebGL context lost)'));
 } catch (e) {
   // the browser has 3D graphics switched off: tell the player how to fix it instead of hanging on the loading screen
   const box = document.querySelector('#loading > div');
@@ -93,7 +94,8 @@ scene.fog = new THREE.Fog('#f2b98f', 120, 900);
 // ---------------- loading ----------------
 const manager = new THREE.LoadingManager();
 const bar = document.getElementById('bar');
-manager.onProgress = (_u, l, t) => { bar.style.width = `${(l / t) * 100}%`; };
+manager.onProgress = (u, l, t) => { bar.style.width = `${(l / t) * 100}%`; window.__load = { url: u, l, t }; window.__loadTick?.(); };
+manager.onError = (u) => window.__diag?.('failed: ' + String(u).split('/').pop());
 const texLoader = new THREE.TextureLoader(manager);
 const anis = renderer.capabilities.getMaxAnisotropy();
 function tex(url, repeat = 1, srgb = true) {
